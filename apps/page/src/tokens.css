@@ -1,0 +1,16 @@
+/* Local copies of Twigchat's desktop tokens. No desktop imports are required. */
+:root {
+  color-scheme: dark;
+  --color-canvas: #171717;
+  --color-panel: #202020;
+  --color-text: #fff;
+  --color-text-muted: #ababab;
+  --color-divider: #383838;
+  --color-accent: #22b14c;
+  --color-accent-hover: color-mix(in srgb, var(--color-accent) 85%, white);
+  --color-on-accent: #0b0b0b;
+  --color-accent-disabled: color-mix(in srgb, var(--color-accent) 55%, var(--color-panel));
+  --control-pressed-brightness: 0.9;
+  --radius-control: 3px;
+  --font-ui: "Inter", "Segoe UI", sans-serif;
+}

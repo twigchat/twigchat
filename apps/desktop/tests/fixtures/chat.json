@@ -1,0 +1,28 @@
+{
+  "joined": {
+    "channel": "pond",
+    "update": { "kind": "joined" }
+  },
+  "accepted": {
+    "kind": "accepted",
+    "id": "pond-1",
+    "senderId": "42",
+    "senderName": "riverfern",
+    "text": "Evening, pond."
+  },
+  "echo": {
+    "channel": "pond",
+    "update": {
+      "kind": "message",
+      "id": "pond-1",
+      "senderId": "42",
+      "senderName": "RiverFern",
+      "text": "Evening, pond.",
+      "timestamp": "2026-11-28T18:30:00Z"
+    }
+  },
+  "banned": {
+    "channel": "pond",
+    "update": { "kind": "banned" }
+  }
+}

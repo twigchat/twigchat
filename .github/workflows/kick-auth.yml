@@ -1,0 +1,30 @@
+name: Deploy Kick sign-in
+
+on:
+  push:
+    branches: [main]
+    paths: ['apps/server/**', '.github/workflows/kick-auth.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency: kick-auth-production
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/server
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
+      - run: node --test worker.test.js
+      - run: npx --yes --package=wrangler@4.170.0 wrangler deploy
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

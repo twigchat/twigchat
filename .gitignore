@@ -1,0 +1,21 @@
+node_modules/
+dist/
+target/
+.turbo/
+apps/desktop/src-tauri/gen/
+
+# Local planning, verification records, captures and package caches.
+.scratch/
+.pnpm-store/
+.wrangler/
+
+# Credentials and local service configuration.
+.env
+.env.*
+!.env.example
+.dev.vars
+.dev.vars.*
+*.pem
+*.key
+*.p12
+*.pfx

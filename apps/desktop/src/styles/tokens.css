@@ -1,0 +1,171 @@
+:root {
+  --color-tooltip-surface: #202020;
+  --color-tooltip-border: #383838;
+  --color-tooltip-title: #fff;
+  --color-tooltip-description: #ababab;
+  --tooltip-radius: var(--radius-control);
+  --tooltip-avatar-preview-size: 10rem;
+  --color-sidebar-surface: #0b0b0b;
+  --color-sidebar-divider: #383838;
+  --color-sidebar-action-text: var(--color-sidebar-surface);
+  --color-scroll-thumb: var(--color-border);
+  --surface-fade-duration: 0.2s;
+  --color-link: var(--color-accent);
+  --color-update-ready: var(--color-accent);
+  --color-update-hover: var(--color-accent-hover);
+  --color-chrome: #0b0b0b;
+  --color-canvas: #171717;
+  --color-control: var(--color-panel);
+  --color-control-hover: #303030;
+  --color-border: #707070;
+  --color-text: #fff;
+  --color-text-muted: #ababab;
+  --color-accent: #22b14c;
+  --color-accent-hover: color-mix(in srgb, var(--color-accent) 85%, white);
+  --color-on-accent: var(--color-chrome);
+  --color-on-accent-control-hover: color-mix(in srgb, var(--color-on-accent) 15%, transparent);
+  --color-toast-surface: var(--color-accent);
+  --color-toast-text: var(--color-on-accent);
+  --toast-radius: var(--radius-panel);
+  --toast-layer: 2;
+  --color-error: #ff6969;
+  --color-panel: #202020;
+  --color-divider: #383838;
+  --color-scrim: rgb(0 0 0 / 60%);
+  --color-avatar-pond: #8fb7a5;
+  --color-avatar-snail: #efba84;
+  --color-avatar-music: #b7a0cf;
+  --color-avatar-ink: #211d21;
+  --color-avatar-twitch: #9146ff;
+  --color-avatar-kick: #53fc18;
+  --color-avatar-fallback: #21211f;
+  --color-avatar-fallback-text: #bdbdb7;
+  --color-chat-name-pond: #8bdda7;
+  --color-chat-name-default: var(--color-text);
+  --color-chat-action-default: var(--color-chat-name-default);
+  --color-chat-name-snail: #f3b672;
+  --color-chat-name-music: #cfacf2;
+  --color-first-message: #302338;
+  --color-viewer-mention: #23392f;
+  --color-highlighted-message: color-mix(in srgb, var(--okayeg-orange) 12%, var(--color-canvas));
+  --color-positive-text: var(--color-accent);
+  --color-count-bar: var(--okayeg-orange);
+  --color-calendar-active: color-mix(in srgb, var(--okayeg-orange) 12%, var(--color-panel));
+  --color-calendar-count: var(--color-activity-text);
+  --color-channel-count: var(--color-accent);
+  --color-channel-count-text: var(--color-on-accent);
+  --color-channel-live: var(--color-secondary-accent);
+  --color-on-live: var(--color-on-secondary-accent);
+  --color-channel-offline: var(--color-panel);
+  --color-on-offline: var(--color-text-muted);
+  --color-channel-unread: var(--color-accent);
+  --color-selection: var(--color-accent);
+  --color-selection-text: var(--color-on-accent);
+  --color-field: #101010;
+  --color-quiet: var(--color-text-muted);
+  --color-chat-message-deleted: #a6a6a6;
+
+  --color-field-editing: #252525;
+  --color-field-border: var(--color-accent);
+  --okayeg-orange: #ff7f27;
+  --color-secondary-accent: var(--okayeg-orange);
+  --color-on-secondary-accent: white;
+  --color-accent-disabled: color-mix(in srgb, var(--color-accent) 55%, var(--color-panel));
+  --color-secondary-accent-hover: color-mix(in srgb, var(--color-secondary-accent) 85%, white);
+  --color-activity-text: color-mix(in srgb, var(--okayeg-orange) 78%, white);
+  --field-height: 2.5rem;
+  --color-deleted-surface: #353535;
+
+  --chat-emote-height: 33.6px;
+  --chat-gif-width: 75%;
+  --chat-gif-aspect-ratio: 4 / 3;
+  --chat-thread-max-height: min(15rem, 30dvh);
+  --chat-message-font-size: 1rem;
+  --chat-name-size: 0.8125rem;
+  --chat-link-padding-block: calc((1lh - 1em) / 2);
+  --chat-metadata-height: 1.25rem;
+  --composer-height: 5.25rem;
+  --text-draft-count: 0.625rem;
+  --draft-count-inset: 2px;
+  --composer-tools-width: 6rem;
+  --composer-line-height: 2rem;
+  --chat-badge-size: 18px;
+  --chat-avatar-size: 2rem;
+  --color-chat-badge-label: var(--color-text-muted);
+  --color-chat-badge-surface: var(--color-control-hover);
+  --color-kick-moderator-badge: var(--color-accent);
+  --color-kick-moderator-label: var(--color-on-accent);
+  --emote-tile-size: 2.75rem;
+  --emote-thumbnail-height: 28px;
+  --chat-emote-inline-align: text-bottom;
+
+  --color-caption: transparent;
+  --color-caption-text: var(--color-text);
+  --color-caption-hover: var(--color-control-hover);
+  --color-caption-hover-text: var(--color-caption-text);
+  --color-caption-close-hover: #b42420;
+
+  --control-pressed-brightness: 0.9;
+  --control-disabled-opacity: 0.6;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+
+  --font-ui: 'Inter', 'Segoe UI', sans-serif;
+  --text-control: 0.875rem;
+  --text-body: var(--text-control);
+  --text-heading: 1.125rem;
+  --text-section: var(--text-heading);
+  --text-caption: 0.75rem;
+  --text-small: var(--text-control);
+  --radius-control: 3px;
+  --radius-panel: var(--radius-control);
+  --rail-width: 3.75rem;
+  --rail-action-size: 2.5rem;
+  --title-bar-height: 32px;
+  --color-player-surface: var(--color-chrome);
+}
+
+/* Conversations share the same palette and type scale across window layouts. */
+:root:where(:has(.workspace[data-view='conversation'])) {
+  --color-chrome: #070707;
+  --color-canvas: #191918;
+  --color-panel: #21211f;
+  --color-control: #21211f;
+  --color-field: #141413;
+  --color-control-hover: #333330;
+  --color-divider: #3d3d3a;
+  --color-border: #73736e;
+  --color-text: #f9f9f9;
+  --color-text-muted: #bdbdb7;
+  --color-quiet: #9a9a93;
+  --color-on-accent: #070707;
+  --color-positive-text: #79d991;
+  --color-scrim: rgb(0 0 0 / 65%);
+  --color-count-bar: var(--color-accent);
+  --color-calendar-active: color-mix(in srgb, var(--color-accent) 18%, var(--color-panel));
+  --color-calendar-count: var(--color-positive-text);
+  --color-avatar-fallback: var(--color-panel);
+  --color-avatar-fallback-text: var(--color-text-muted);
+  --text-body: 0.9375rem;
+  --text-small: 0.8125rem;
+  --text-heading: 1.375rem;
+  --text-section: 1rem;
+  --radius-panel: 5px;
+  --color-highlighted-message: #3b2b21;
+  --color-chat-message-deleted: var(--color-quiet);
+}
+
+@media (forced-colors: active) {
+  :root {
+    --color-chat-message-deleted: GrayText;
+    --color-caption: ButtonFace;
+    --color-caption-text: ButtonText;
+    --color-caption-hover: Highlight;
+    --color-caption-hover-text: HighlightText;
+    --color-caption-close-hover: Highlight;
+  }
+}

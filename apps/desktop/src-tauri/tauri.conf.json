@@ -1,0 +1,52 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Twigchat",
+  "version": "../package.json",
+  "identifier": "dev.twigchat.desktop",
+  "build": {
+    "beforeDevCommand": "pnpm dev",
+    "devUrl": "http://127.0.0.1:1420",
+    "beforeBuildCommand": "pnpm build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "visible": false,
+        "title": "Twigchat",
+        "width": 500,
+        "height": 1000,
+        "useHttpsScheme": true,
+        "minWidth": 360,
+        "minHeight": 420,
+        "decorations": false,
+        "dragDropEnabled": false,
+        "theme": "Dark",
+        "backgroundColor": "#171717"
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; connect-src 'self' https://bestlogs.lurkology.com https://recent-messages.robotty.de ipc: https://ipc.localhost; img-src 'self' data: https://files.kick.com https://images.kick.com https://web.kick.com/api/v1/channels/ https://kick.com/img/default-profile-pictures/ https://static-cdn.jtvnw.net https://cdn.7tv.app https://cdn.betterttv.net https://cdn.frankerfacez.com https://media.giphy.com https://media0.giphy.com https://media1.giphy.com https://media2.giphy.com https://media3.giphy.com https://media4.giphy.com; style-src 'self' 'unsafe-inline'; frame-src https://player.twitch.tv https://clips.twitch.tv https://player.kick.com; frame-ancestors 'none'; object-src 'none'; base-uri 'none'",
+      "devCsp": "default-src 'self'; connect-src 'self' https://bestlogs.lurkology.com https://recent-messages.robotty.de ipc: https://ipc.localhost ws://127.0.0.1:1420; img-src 'self' data: https://files.kick.com https://images.kick.com https://web.kick.com/api/v1/channels/ https://kick.com/img/default-profile-pictures/ https://static-cdn.jtvnw.net https://cdn.7tv.app https://cdn.betterttv.net https://cdn.frankerfacez.com https://media.giphy.com https://media0.giphy.com https://media1.giphy.com https://media2.giphy.com https://media3.giphy.com https://media4.giphy.com; style-src 'self' 'unsafe-inline'; frame-src https://player.twitch.tv https://clips.twitch.tv https://player.kick.com; frame-ancestors 'none'; object-src 'none'; base-uri 'none'"
+    }
+  },
+  "bundle": {
+    "active": false,
+    "icon": [
+      "icons/icon.ico",
+      "icons/icon.png"
+    ]
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDAwRjAzRTUyNzNEQjhCQTUKUldTbGk5dHpVajd3QU5FSWlTbTY1ek1wblVveDdIOWNDNmtwdkd6YUU2UEpNMkh2NU9vaEViQXUK",
+      "endpoints": [
+        "https://github.com/twigchat/twigchat/releases/latest/download/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
+      }
+    }
+  }
+}

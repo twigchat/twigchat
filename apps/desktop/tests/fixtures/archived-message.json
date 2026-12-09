@@ -1,0 +1,26 @@
+{
+  "raw": "@id=from-archive;user-id=19;display-name=River;color=#123456;badges=vip/1;emotes=25:2-6;tmi-sent-ts=1615562141000 :river!river@river.tmi.twitch.tv PRIVMSG #pond :😄 Kappa 4House https://example.org Earlier broadcast",
+  "decoded": {
+    "kind": "message",
+    "id": "from-archive",
+    "senderId": "19",
+    "senderLogin": "river",
+    "senderName": "River",
+    "senderColor": "#123456",
+    "badges": ["vip/1"],
+    "text": "😄 Kappa 4House https://example.org Earlier broadcast",
+    "timestamp": "2021-03-12T15:15:41.000Z",
+    "fragments": [
+      { "kind": "text", "text": "😄 " },
+      {
+        "kind": "emote",
+        "text": "Kappa",
+        "src": "https://static-cdn.jtvnw.net/emoticons/v2/25/default/dark/1.0",
+        "srcset": "https://static-cdn.jtvnw.net/emoticons/v2/25/default/dark/1.0 28w, https://static-cdn.jtvnw.net/emoticons/v2/25/default/dark/2.0 56w, https://static-cdn.jtvnw.net/emoticons/v2/25/default/dark/3.0 112w",
+        "previewSrc": "https://static-cdn.jtvnw.net/emoticons/v2/25/default/dark/3.0",
+        "fallbackSrc": "https://static-cdn.jtvnw.net/emoticons/v2/25/static/dark/1.0"
+      },
+      { "kind": "text", "text": " 4House https://example.org Earlier broadcast" }
+    ]
+  }
+}

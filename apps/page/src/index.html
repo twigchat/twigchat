@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="theme-color" content="#171717" />
+    <meta name="description" content="Twigchat - Twitch and Kick in a single powerful app" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; img-src 'self'; style-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'"
+    />
+    <title>Twigchat</title>
+    <link rel="icon" type="image/png" href="./assets/okayeg.png" />
+    <link
+      rel="preload"
+      href="./assets/fonts/Inter-Regular.ttf"
+      as="font"
+      type="font/ttf"
+      crossorigin
+    />
+    <link rel="stylesheet" href="./tokens.css" />
+    <link rel="stylesheet" href="./page.css" />
+  </head>
+  <body>
+    <div class="page">
+      <main>
+        <img
+          class="hero"
+          src="./assets/player-and-chat.png"
+          width="1240"
+          height="448"
+          alt="Twigchat showing a stream beside chat, with joined channels on the left."
+          fetchpriority="high"
+        />
+
+        <div class="intro">
+          <h1>Twigchat</h1>
+          <p>
+            Twitch and Kick in a single powerful app. Blazingly-fast™ and clean. No need to worry
+            about laggy platforms freezing your whole browser to render obscure bloat anymore.
+          </p>
+          <div class="download-row">
+            <!-- WINDOWS_DOWNLOAD -->
+            <span class="download-pointer" aria-hidden="true">
+              <img src="./assets/okayeg.png" width="28" height="28" alt="" />
+              <span>👉</span>
+            </span>
+          </div>
+        </div>
+
+        <div class="player-features">
+          <section aria-labelledby="player-heading">
+            <h2 id="player-heading">Built-in player/browser pane</h2>
+            <p>
+              Render the stream player inside the app. If you need features like Drops or channel
+              points, you can always open the original platform's page and log in there, without
+              leaving Twigchat at all.
+            </p>
+          </section>
+          <section aria-labelledby="scripts-heading">
+            <h2 id="scripts-heading">User scripts</h2>
+            <p>
+              Add your own custom user scripts, similar to extensions like Tampermonkey, to
+              customize the behavior and look of players and websites. Some people use it for ad
+              blocking, which is really bad, by the way!
+            </p>
+          </section>
+        </div>
+
+        <section class="section" aria-labelledby="chat-tools-heading">
+          <h2 id="chat-tools-heading">Cool features</h2>
+          <div class="chat-features">
+            <figure>
+              <div class="screenshot-frame history-frame">
+                <svg
+                  class="history-excerpt"
+                  viewBox="1 172 399 277"
+                  width="399"
+                  height="277"
+                  role="img"
+                  aria-labelledby="history-image-title"
+                >
+                  <title id="history-image-title">
+                    A Twitch chatter's popup with Whisper and Block user controls, a selected
+                    history month, and two archived messages.
+                  </title>
+                  <image href="./assets/chatter-history.png" width="401" height="576" />
+                </svg>
+              </div>
+              <figcaption>
+                <h3>Complete history preview</h3>
+                <p>
+                  User popups are feature-rich, containing Lurkology's API to show you that user's
+                  history in this channel even from months ago. You can whisper to and block users
+                  too.
+                </p>
+              </figcaption>
+            </figure>
+            <figure>
+              <div class="screenshot-frame accounts-frame">
+                <img
+                  src="./assets/accounts.png"
+                  width="440"
+                  height="324"
+                  alt="Twigchat Account showing separate Twitch and Kick identities and account controls."
+                  loading="lazy"
+                  decoding="async"
+                />
+              </div>
+              <figcaption>
+                <h3>Account switching</h3>
+                <p>
+                  Easily switch between different Twitch and Kick accounts. Log in with OAuth, or
+                  scan a QR code on Twitch. Whether you're banned or not logged in, Twigchat tries
+                  to keep things working wherever the platform allows it.
+                </p>
+              </figcaption>
+            </figure>
+            <figure>
+              <div class="screenshot-frame filters-frame">
+                <img
+                  src="./assets/message-filters.png"
+                  width="400"
+                  height="330"
+                  alt="The Message filters dialog with the built-in weeb filter enabled and a custom blocked term."
+                  loading="lazy"
+                  decoding="async"
+                />
+              </div>
+              <figcaption>
+                <h3>Built-in and updated weeb filter</h3>
+                <p>
+                  Over 250 weeb-related keywords you can toggle on and off with one switch to
+                  improve your chat experience. You can add your own message filters, too.
+                </p>
+              </figcaption>
+            </figure>
+          </div>
+        </section>
+
+        <section class="section workspace" aria-labelledby="workspace-heading">
+          <h2 id="workspace-heading">Also cool features but without screenshots</h2>
+          <dl>
+            <div>
+              <dt>Too many quality of life features to count</dt>
+              <dd>
+                Emotes in the draft box, autocompletion of emotes that remembers your most used
+                ones, slow mode to reduce spam, spam bypass for duplicate messages on Twitch, live
+                notifications, category change notifications, mention sounds, connection
+                preservation to follow only the chats you care about, a notepad to save messages,
+                and so, so much more to come sadE
+              </dd>
+            </div>
+            <div>
+              <dt>Emote extensions out of the box</dt>
+              <dd>Supports 7TV, BTTV and FFZ wherever it works, out of the box.</dd>
+            </div>
+            <div>
+              <dt>GIF support</dt>
+              <dd>Finally...</dd>
+            </div>
+            <div>
+              <dt>Opinionated chat message look</dt>
+              <dd>
+                By default, messages show the sender's profile picture and move all message content
+                to a new line. Every message starts visually in the same place, so it's much easier
+                to read and follow. This is toggleable tho!
+              </dd>
+            </div>
+            <div>
+              <dt>Statistics</dt>
+              <dd>To make you feel bad for wasting so much time.</dd>
+            </div>
+          </dl>
+        </section>
+      </main>
+    </div>
+  </body>
+</html>

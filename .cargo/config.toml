@@ -1,0 +1,9 @@
+[env]
+# Public Twitch registration for the standalone desktop client.
+TWIGCHAT_TWITCH_CLIENT_ID = "6hj7r9g3fnawawvr6bxwi434bd71db"
+
+# Public Kick desktop registration and direct service addresses.
+TWIGCHAT_KICK_PUBLIC_CLIENT_ID = "01M8VSN3W3V1EPFTCMFYG9302H"
+TWIGCHAT_KICK_AUTH_URL = "https://twigchat-kick-auth.ol-web.workers.dev"
+TWIGCHAT_KICK_DIRECT_CHANNELS_URL = "https://kick.com/api/v2/channels/"
+TWIGCHAT_KICK_DIRECT_REALTIME_URL = "https://web.kick.com/api/v1/realtime/"

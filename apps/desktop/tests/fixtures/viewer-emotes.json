@@ -1,0 +1,24 @@
+[
+  {
+    "kind": "emote",
+    "text": "AlderHi",
+    "src": "https://static-cdn.jtvnw.net/emoticons/v2/101/static/dark/1.0",
+    "srcset": "https://static-cdn.jtvnw.net/emoticons/v2/101/static/dark/1.0 28w, https://static-cdn.jtvnw.net/emoticons/v2/101/static/dark/2.0 56w",
+    "previewSrc": "https://static-cdn.jtvnw.net/emoticons/v2/101/static/dark/2.0"
+  },
+  {
+    "kind": "emote",
+    "text": "TwitchGlobal",
+    "src": "https://static-cdn.jtvnw.net/emoticons/v2/303/static/dark/1.0",
+    "srcset": "https://static-cdn.jtvnw.net/emoticons/v2/303/static/dark/1.0 28w, https://static-cdn.jtvnw.net/emoticons/v2/303/static/dark/2.0 56w",
+    "previewSrc": "https://static-cdn.jtvnw.net/emoticons/v2/303/static/dark/2.0"
+  },
+  {
+    "kind": "emote",
+    "text": "BirchSub",
+    "src": "https://static-cdn.jtvnw.net/emoticons/v2/202/animated/dark/1.0",
+    "srcset": "https://static-cdn.jtvnw.net/emoticons/v2/202/animated/dark/1.0 28w, https://static-cdn.jtvnw.net/emoticons/v2/202/animated/dark/2.0 56w",
+    "previewSrc": "https://static-cdn.jtvnw.net/emoticons/v2/202/animated/dark/2.0",
+    "fallbackSrc": "https://static-cdn.jtvnw.net/emoticons/v2/202/static/dark/1.0"
+  }
+]

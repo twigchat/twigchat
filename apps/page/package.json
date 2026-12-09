@@ -1,0 +1,13 @@
+{
+  "name": "@twigchat/page",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "dev": "node scripts/preview.mjs",
+    "build": "node scripts/build.mjs",
+    "lint": "oxlint --deny-warnings scripts && oxfmt --check src scripts package.json site.config.json",
+    "test": "node --test scripts/build.test.mjs"
+  }
+}

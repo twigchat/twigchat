@@ -1,0 +1,12 @@
+{
+  "name": "twigchat-kick-auth",
+  "main": "worker.js",
+  "compatibility_date": "2026-01-15",
+  "workers_dev": true,
+  "preview_urls": false,
+  "vars": { "KICK_CLIENT_ID": "01M8VSN3W3V1EPFTCMFYG9302H" },
+  "observability": { "enabled": false },
+  "ratelimits": [
+    { "name": "AUTH_LIMIT", "namespace_id": "1001", "simple": { "limit": 30, "period": 60 } }
+  ]
+}

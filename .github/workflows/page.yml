@@ -1,0 +1,47 @@
+name: Twigchat landing page
+
+# Publish the website separately from app updates.
+# No push or pull request can deploy the page.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: github-pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          sparse-checkout: apps/page
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+      - name: Check the page and its publication boundary
+        run: node --test apps/page/scripts/build.test.mjs
+      - name: Build the standalone page
+        run: node apps/page/scripts/build.mjs
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: apps/page/dist
+          retention-days: 1
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/configure-pages@v5
+      - name: Deploy the built page
+        id: deployment
+        uses: actions/deploy-pages@v5

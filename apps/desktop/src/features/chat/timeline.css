@@ -1,0 +1,25 @@
+.timeline {
+  overflow-y: auto;
+  /* ChatTimeline owns restoration. Native anchoring would compete with it. */
+  overflow-anchor: none;
+}
+
+.timeline-contents {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-height: 100%;
+  /* The visual correction must not extend or clamp the viewport's scroll range. */
+  overflow: clip;
+}
+
+.timeline-contents > ol {
+  /* Apply the fraction before glyph/image rasterization. A transform is too late. */
+  position: relative;
+  top: calc(0px - var(--reading-inset, 0px));
+}
+
+.timeline-contents > ol, ol.timeline {
+  margin: 0;
+  padding: var(--space-2) var(--space-1);
+  list-style: none;
+}

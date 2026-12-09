@@ -1,0 +1,38 @@
+name: Desktop checks
+
+on:
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  desktop:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: cargo fmt --manifest-path apps/desktop/src-tauri/Cargo.toml -- --check
+      - run: pnpm lint
+      - run: pnpm type-check
+      - run: pnpm test
+      - run: pnpm --filter @twigchat/desktop test:layout
+      - name: Build an older version for the installer upgrade check
+        shell: pwsh
+        run: |
+          $config = Join-Path $env:RUNNER_TEMP 'twigchat-previous-version.json'
+          Set-Content -LiteralPath $config -Value '{"version":"0.0.9"}' -Encoding ascii
+          pnpm --filter @twigchat/desktop exec tauri build --config $config
+      - run: pnpm build:windows
+      - name: Install, upgrade and reopen a saved chat
+        shell: powershell
+        run: |
+          $bundles = 'apps/desktop/src-tauri/target/release/bundle/nsis'
+          $version = (Get-Content -Raw apps/desktop/package.json | ConvertFrom-Json).version
+          ./apps/desktop/scripts/windows/verify-installer.ps1 -PreviousInstaller "$bundles/Twigchat_0.0.9_x64-setup.exe" -Installer "$bundles/Twigchat_${version}_x64-setup.exe"
