@@ -23,6 +23,18 @@ jobs:
       - run: pnpm type-check
       - run: pnpm test
       - run: pnpm --filter @twigchat/desktop test:layout
+        id: layout
+        env:
+          TMP: ${{ runner.temp }}
+          TEMP: ${{ runner.temp }}
+      - name: Keep layout failure captures
+        if: failure() && steps.layout.outcome == 'failure'
+        uses: actions/upload-artifact@v4
+        with:
+          name: layout-failure-captures
+          path: ${{ runner.temp }}/twigchat-scroll-failure-*/
+          if-no-files-found: ignore
+          retention-days: 1
       - name: Build an older version for the installer upgrade check
         shell: pwsh
         run: |
