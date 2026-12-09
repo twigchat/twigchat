@@ -20,6 +20,8 @@ The strongest change wins. Git tags are the release-version record. The `1.0.0` 
 
 `.github/workflows/checks.yml` runs lint/format checks, type checks, release-policy tests, Vue/Rust/Worker/page tests, Edge layout checks and the Windows installer upgrade check. `.github/workflows/release.yml` reuses it on `main`, then builds the signed release installer. Workflows use standard GitHub-hosted runners.
 
+Checks and publishing use the same Node 24 pin in `.nvmrc`. The release tool is pinned to a compatible version, and release-policy tests start its CLI on that runtime.
+
 The release is tagged `v<version>` and includes:
 
 - `Twigchat_<version>_x64-setup.exe`
