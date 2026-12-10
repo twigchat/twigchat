@@ -17,6 +17,9 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: pnpm
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop/src-tauri
       - run: pnpm install --frozen-lockfile
       - run: cargo fmt --manifest-path apps/desktop/src-tauri/Cargo.toml -- --check
       - run: pnpm lint

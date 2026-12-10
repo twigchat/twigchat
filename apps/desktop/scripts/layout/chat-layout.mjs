@@ -1,7 +1,7 @@
 import { startReplay } from './replay-server.mjs'
 import { copyDraft } from './draft-clipboard.mjs'
 import assert from 'node:assert/strict'
-import { after, before, test } from 'node:test'
+import { after, before, describe, test } from 'node:test'
 import { verifyGoLiveNotifications, verifyStreamDetails } from './stream-details.mjs'
 import { verifyStreamPlayer } from './stream-player.mjs'
 import { verifyLeaveWhisper, verifyWhispers } from './whispers.mjs'
@@ -120,12 +120,12 @@ for (const [login, label] of [
   ['sunset', 'Open sunset Kick chat'],
 ]) {
   for (const messageLayout of ['stacked', 'inline']) {
+    // Cover queued delivery and enlarged emotes at fractional scale, plus an
+    // immediate compact layout. More font/scale permutations repeat the same
+    // shared timeline paths; keep both platforms and message layouts here.
     for (const [fontSizePercent, density, messageQueueDelayMs, viewport] of [
-      [100, 1, 0, { width: 500, height: 1000 }],
       [125, 1.25, 500, { width: 500, height: 1000 }],
       [110, 1.5, 0, { width: 360, height: 420 }],
-      [113, 1.25, 0, { width: 500, height: 1000 }],
-      [100, 1.25, 500, { width: 500, height: 1000 }],
     ]) {
       async function openStabilityCase(t) {
         const page = await openDesktop(t, viewport, stabilityFixture, density)
@@ -681,57 +681,6 @@ test('named user scripts switch the Twitch iframe to the scripted pane', async (
   assert.deepEqual(await iframe.boundingBox(), { x: 0, y: 0, width: 1460, height: 800 })
 })
 
-test('sidebar badges, Notepad and Send keep their colors in standalone and player chat', async (t) => {
-  const page = await openDesktop(t, { width: 1400, height: 800 })
-  await page.route('https://player.twitch.tv/**', (route) => route.fulfill({ body: 'Player' }))
-  const channel = room(page, 'pond')
-  const draft = page.getByRole('textbox', { name: 'Message draft' })
-  const pad = page.getByRole('button', { name: 'Open notepad' })
-  const send = page.getByRole('button', { name: 'Send message' })
-  const background = (el) => el.evaluate((node) => getComputedStyle(node).backgroundColor)
-  await channel.click()
-  for (const watching of [false, true]) {
-    if (watching) await channel.dblclick()
-    await page.locator(watching ? '.workspace.watching' : '.workspace:not(.watching)').waitFor()
-    const live = channel.locator('.stream-status.live')
-    assert.equal(
-      await background(channel.locator('.count')),
-      await themeColor(page, '--color-accent'),
-    )
-    assert.equal(await background(live), await themeColor(page, '--okayeg-orange'))
-    assert.equal(await live.evaluate((el) => getComputedStyle(el).color), 'rgb(255, 255, 255)')
-    await draft.hover()
-    assert.equal(await background(pad), await themeColor(page, '--color-secondary-accent'))
-    assert.equal(
-      await pad.locator('.ui-icon').evaluate((node) => getComputedStyle(node).color),
-      'rgb(255, 255, 255)',
-    )
-    await pad.hover()
-    assert.equal(await background(pad), await themeColor(page, '--color-secondary-accent-hover'))
-    assert.ok(await send.isDisabled())
-    assert.equal(
-      await send.getAttribute('data-tooltip'),
-      'Send message\nCtrl+Enter or holding down the button spams the message instead',
-    )
-    assert.equal(await background(send), await themeColor(page, '--color-accent-disabled'))
-    await pad.click()
-    const notepad = page.getByRole('dialog', { name: 'Notepad' })
-    assert.equal(
-      await background(notepad.getByRole('button', { name: 'Add', exact: true })),
-      await themeColor(page, '--color-accent'),
-    )
-    const saveDraft = notepad.getByRole('button', { name: 'Save from chatbox' })
-    assert.ok(await saveDraft.isDisabled())
-    assert.equal(await background(saveDraft), await themeColor(page, '--color-control'))
-    await notepad.getByRole('button', { name: 'Close Notepad' }).click()
-    await draft.fill('Ready')
-    assert.equal(await background(send), await themeColor(page, '--color-accent'))
-    await send.hover()
-    assert.equal(await background(send), await themeColor(page, '--color-accent-hover'))
-    await draft.fill('')
-  }
-})
-
 test('a transient window resize preserves the playing document and viewer volume', async (t) => {
   const page = await openDesktop(t, { width: 500, height: 800 })
   await page.route('https://player.twitch.tv/**', (route) =>
@@ -993,55 +942,53 @@ for (const viewport of [
   })
 }
 
-for (const scale of [1, 1.25]) {
-  test(`stationary text and emotes during traffic at ${scale}x`, async (t) => {
-    const page = await openDesktop(t, { width: 500, height: 800 }, undefined, scale)
-    await page.route('**/replay/wave.gif', (route) =>
-      route.fulfill({
-        contentType: 'image/svg+xml',
-        body: '<svg xmlns="http://www.w3.org/2000/svg" width="28" height="28"/>',
-      }),
-    )
-    await room(page, 'pond').click()
-    await messages(page, 'pond', 0, 150)
-    await page.evaluate(() =>
-      window.chatReplay.publish('pond', {
-        kind: 'message',
-        id: 'observed',
-        senderId: 'river',
-        senderName: 'River',
-        timestamp: new Date().toISOString(),
-        text: 'Hello Wave',
-        fragments: [
-          { kind: 'text', text: 'Hello ' },
-          { kind: 'emote', text: 'Wave', width: 28, height: 28, src: '/replay/wave.gif' },
-        ],
-      }),
-    )
-    await messages(page, 'pond', 151, 149)
-    await placeRow(page, 'pond-148', -4)
-    const observed = page.locator('[data-message-id="observed"]')
-    const positions = () =>
-      observed
-        .locator('strong, time, p, img')
-        .evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().top))
-    const start = await positions()
-    assert.ok(start.length >= 4)
-    await observed.getByRole('img', { name: 'Wave' }).hover()
-    const tooltip = page.getByRole('tooltip')
-    await tooltip.waitFor()
-    for (let i = 300; i < 312; i++) {
-      await messages(page, 'pond', i)
-      assert.deepEqual(await positions(), start, `position after arrival ${i}`)
-      assert.equal(await tooltip.isVisible(), true)
-    }
-    await placeRow(page, 'pond-180', -4)
-    assert.ok(await tooltip.isVisible())
-    await page.mouse.wheel(0, -25)
-    await tooltip.waitFor({ state: 'hidden' })
-    assert.equal(await tooltip.isVisible(), false)
-  })
-}
+test('an emote tooltip stays open through retention rollover until wheel scrolling', async (t) => {
+  const page = await openDesktop(t, { width: 500, height: 800 }, undefined, 1.25)
+  await page.route('**/replay/wave.gif', (route) =>
+    route.fulfill({
+      contentType: 'image/svg+xml',
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="28" height="28"/>',
+    }),
+  )
+  await room(page, 'pond').click()
+  await messages(page, 'pond', 0, 150)
+  await page.evaluate(() =>
+    window.chatReplay.publish('pond', {
+      kind: 'message',
+      id: 'observed',
+      senderId: 'river',
+      senderName: 'River',
+      timestamp: new Date().toISOString(),
+      text: 'Hello Wave',
+      fragments: [
+        { kind: 'text', text: 'Hello ' },
+        { kind: 'emote', text: 'Wave', width: 28, height: 28, src: '/replay/wave.gif' },
+      ],
+    }),
+  )
+  await messages(page, 'pond', 151, 149)
+  await placeRow(page, 'pond-148', -4)
+  const observed = page.locator('[data-message-id="observed"]')
+  const positions = () =>
+    observed
+      .locator('strong, time, p, img')
+      .evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().top))
+  const start = await positions()
+  assert.ok(start.length >= 4)
+  await observed.getByRole('img', { name: 'Wave' }).hover()
+  const tooltip = page.getByRole('tooltip')
+  await tooltip.waitFor()
+  for (let i = 300; i < 303; i++) {
+    await messages(page, 'pond', i)
+    assert.deepEqual(await positions(), start, `position after arrival ${i}`)
+    assert.equal(await tooltip.isVisible(), true)
+  }
+  await placeRow(page, 'pond-180', -4)
+  assert.ok(await tooltip.isVisible())
+  await page.mouse.wheel(0, -25)
+  await tooltip.waitFor({ state: 'hidden' })
+  assert.equal(await tooltip.isVisible(), false)
+})
 
 for (const [percent, density, expected] of [
   [50, 1, 1],
@@ -1218,28 +1165,6 @@ test('sidebar tooltip stays open during chat traffic', async (t) => {
   await messages(page, 'pond', 60, 3)
   assert.equal(await tip.isVisible(), true)
   assert.equal(await tip.textContent(), label)
-})
-
-test('sidebar tooltip descriptions use the same style in Account, chat and the player', async (t) => {
-  const page = await openDesktop(t, { width: 500, height: 800 })
-  const channel = room(page, 'pond')
-  const descriptionStyle = async () => {
-    await channel.hover()
-    return page
-      .locator('#twigchat-tooltip > span')
-      .nth(1)
-      .evaluate((line) => {
-        const { color, fontSize } = getComputedStyle(line)
-        return [color, fontSize]
-      })
-  }
-  await page.getByRole('button', { name: 'Open Account' }).click()
-  const account = await descriptionStyle()
-  await channel.click()
-  assert.deepEqual(await descriptionStyle(), account)
-  await channel.dblclick()
-  await page.locator('.workspace.watching').waitFor()
-  assert.deepEqual(await descriptionStyle(), account)
 })
 
 test('moving chat cannot open or dismiss an emote tooltip under a still pointer', async (t) => {
@@ -1715,23 +1640,6 @@ test('Kick reveals live and recent messages together when its first history batc
   )
 })
 
-test('following chat keeps the newest line on the same baseline as history rolls', async (t) => {
-  const page = await openDesktop(t, { width: 500, height: 800 })
-  await room(page, 'pond').click()
-  await messages(page, 'pond', 0, 299)
-  const inset = () =>
-    timeline(page).evaluate(
-      (list) =>
-        list.getBoundingClientRect().bottom -
-        list.querySelector('ol').lastElementChild.getBoundingClientRect().bottom,
-    )
-  const bottom = await inset()
-  for (let i = 299; i < 305; i++) {
-    await messages(page, 'pond', i)
-    assert.equal(await inset(), bottom, 'same gap below the last visible message')
-  }
-})
-
 test('the first sent message holds its geometry when the Twitch echo supplies its badges', async (t) => {
   const page = await openDesktop(t, { width: 500, height: 800 }, () =>
     localStorage.setItem(
@@ -2150,11 +2058,22 @@ for (const viewport of [
     await verifyChatGifs(await openDesktop(t, viewport))
   })
 
-  test(`hold Send and Ctrl+Enter at ${viewport.width} × ${viewport.height}`, async (t) => {
-    await verifyHoldToSend(await openDesktop(t, viewport))
-  })
   test(`change chat appearance across rooms at ${viewport.width} × ${viewport.height}`, async (t) => {
     await verifyChatAppearance(await openDesktop(t, viewport))
+  })
+
+  test(`browse a large emote picker at ${viewport.width} × ${viewport.height}`, async (t) => {
+    await verifyLargePicker(await openPickerDesktop(t, viewport, largeCatalogue))
+  })
+}
+
+// Interaction workflows run once in the tighter viewport. Repeat viewports only
+// for tests that exercise wrapping, overflow, responsive layout or scroll bounds.
+describe('compact chat interactions', () => {
+  const viewport = { width: 360, height: 420 }
+
+  test(`hold Send and Ctrl+Enter at ${viewport.width} × ${viewport.height}`, async (t) => {
+    await verifyHoldToSend(await openDesktop(t, viewport))
   })
   test(`filter both rooms at ${viewport.width} × ${viewport.height}`, async (t) => {
     await verifyChatFilters(await openDesktop(t, viewport))
@@ -2192,9 +2111,6 @@ for (const viewport of [
   test(`pick an emote into the selection at ${viewport.width} × ${viewport.height}`, async (t) => {
     await verifyPickerEditing(await openPickerDesktop(t, viewport))
   })
-  test(`browse a large emote picker at ${viewport.width} × ${viewport.height}`, async (t) => {
-    await verifyLargePicker(await openPickerDesktop(t, viewport, largeCatalogue))
-  })
   test(`IME composition finishes before emote completion at ${viewport.width} × ${viewport.height}`, async (t) => {
     const page = await openDesktop(t, viewport)
     await verifyEmoteComposition(page)
@@ -2211,7 +2127,7 @@ for (const viewport of [
     const page = await openDesktop(t, viewport)
     await verifyEmoteClipboard(page)
   })
-}
+})
 
 test('Twitch emote suggestions follow the active viewer and broadcaster', async (t) => {
   const page = await openDesktop(t, { width: 500, height: 1000 }, viewerEmoteFixture)

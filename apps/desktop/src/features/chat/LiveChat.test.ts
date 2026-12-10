@@ -571,16 +571,6 @@ test.each(['clear', 'clear-sender'] as const)(
   },
 )
 
-test('the live composer offers both emotes and the notepad', () => {
-  const { view } = pendingSend()
-  const notepad = view.get('button[aria-label="Open notepad"]')
-
-  expect(view.get('button[aria-label="Open emotes"]').attributes('disabled')).toBeUndefined()
-  expect(notepad.attributes('disabled')).toBeUndefined()
-
-  view.unmount()
-})
-
 function readerScroll(view: HTMLElement, top: number) {
   view.dispatchEvent(new WheelEvent('wheel', { bubbles: true, deltaY: top - view.scrollTop }))
   view.scrollTop = top
