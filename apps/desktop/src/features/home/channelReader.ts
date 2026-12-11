@@ -56,8 +56,14 @@ export function createChannelReader(
   const sender = access.kind === 'viewer' ? send : undefined
   const mentionsViewer = incomingViewerMention(access)
   const conversation = existing ?? createConversation(login, sender, emoteUsage, visible)
-
-  if (existing) existing.connect(sender)
+  const permission = {
+    owner: `${access.platform ?? 'twitch'}:${access.kind}:${access.kind === 'viewer' ? access.viewerId : ''}:${access.kind === 'cached' ? '' : access.generation}`,
+    retry:
+      !kick && access.kind === 'viewer'
+        ? () => invoke<void>('retry_chat_sending', { selection: id })
+        : undefined,
+  }
+  conversation.connect(sender, permission)
 
   let closed = false
   let pendingRequest: Promise<unknown> | undefined
@@ -126,7 +132,7 @@ export function createChannelReader(
   }
 
   function resume(previous: Conversation) {
-    previous.connect(sender)
+    previous.connect(sender, permission)
     reader.conversation = previous
   }
 
@@ -185,7 +191,7 @@ export function createChannelReader(
           if (
             reader.channel &&
             (update.kind === 'inaccessible' ||
-              update.kind === 'banned' ||
+              update.kind === 'unverified' ||
               update.kind === 'not-found' ||
               update.kind === 'unavailable')
           ) {
@@ -198,7 +204,7 @@ export function createChannelReader(
             update.kind === 'message' &&
             update.senderId === access.viewerId
           const arrived = reader.conversation.receive(update, fromViewer)
-          if (update.kind === 'joined') void fillHistory(Date.now())
+          if (update.kind === 'joined' || update.kind === 'read-only') void fillHistory(Date.now())
 
           if (!arrived || !reader.channel || reader.conversation.mentionSoundsMuted) return
 

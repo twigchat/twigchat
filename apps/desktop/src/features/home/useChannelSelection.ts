@@ -152,6 +152,7 @@ export function useChannelSelection(
 
     if (
       existing &&
+      existing.channel?.login === channel.login &&
       reader.access.kind === 'viewer' &&
       ['joined', 'inaccessible', 'banned'].includes(existing.conversation.status)
     ) {
@@ -168,7 +169,7 @@ export function useChannelSelection(
 
     const previous = existing?.conversation ?? resting.get(channel.membershipId)
     if (previous) {
-      existing?.close()
+      existing?.close(existing.channel?.login !== channel.login)
       resting.delete(channel.membershipId)
       if (!previous.draft && !previous.replyParent) copyDraft(reader.conversation, previous)
       reader.resume(previous)
@@ -254,8 +255,9 @@ export function useChannelSelection(
     const searchResult = typeof target === 'object' && !isJoinedChannel(target) ? target : undefined
     const saved = searchResult ? { ...existing.channel, ...searchResult } : existing.channel
 
-    if (access.kind !== 'cached' && canRetry(existing)) {
-      existing.close()
+    const renamed = saved.login !== existing.channel.login
+    if (access.kind !== 'cached' && (canRetry(existing) || renamed)) {
+      existing.close(renamed)
       joined.delete(saved.membershipId)
       startReader(saved, access, true, existing.conversation)
     } else {
@@ -307,6 +309,12 @@ export function useChannelSelection(
         applyChannelPreferences(reader.conversation, channel)
 
         if (reader.channel && !sameProfile(reader.channel, channel)) {
+          if (reader.channel.login !== channel.login && access.kind !== 'cached') {
+            reader.close(true)
+            joined.delete(channel.membershipId)
+            startReader(channel, access, reader === current.value, reader.conversation)
+            continue
+          }
           reader.channel = channel
           reader.conversation.login = channel.login
         }
@@ -336,7 +344,7 @@ export function useChannelSelection(
         previous.kind === 'viewer' &&
         isWhisperCommand(conversation.draft)
       )
-        conversation.editDraft('')
+        conversation.discardDraft()
     }
 
     for (const reader of readers) {
@@ -345,7 +353,7 @@ export function useChannelSelection(
         reader.access.kind === 'viewer' &&
         isWhisperCommand(reader.conversation.draft)
       )
-        reader.conversation.editDraft('')
+        reader.conversation.discardDraft()
       startReader(reader.channel ?? reader.target, access, reader === selected, reader.conversation)
     }
   }

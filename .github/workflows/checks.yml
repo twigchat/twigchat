@@ -1,17 +1,47 @@
-name: Desktop checks
+name: App checks
 
 on:
   pull_request:
   workflow_call:
+    inputs:
+      revision:
+        type: string
+        required: true
 
 permissions:
   contents: read
 
 jobs:
+  changes:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    outputs:
+      desktop: ${{ steps.apps.outputs.desktop }}
+      page: ${{ steps.apps.outputs.page }}
+      worker: ${{ steps.apps.outputs.worker }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
+      - run: node --test scripts/app-changes.test.mjs
+      - run: node scripts/check-punctuation.mjs
+      - run: node scripts/app-changes.mjs
+        id: apps
+
   desktop:
+    needs: changes
+    if: >-
+      !cancelled() &&
+      ((github.event_name == 'pull_request' && needs.changes.outputs.desktop == 'true') ||
+       (github.event_name != 'pull_request' && inputs.revision != ''))
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.revision || github.sha }}
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v6
         with:
@@ -22,9 +52,15 @@ jobs:
           workspaces: apps/desktop/src-tauri
       - run: pnpm install --frozen-lockfile
       - run: cargo fmt --manifest-path apps/desktop/src-tauri/Cargo.toml -- --check
-      - run: pnpm lint
-      - run: pnpm type-check
-      - run: pnpm test
+      # Use commands present in older tagged sources as well as current checkouts.
+      - run: node scripts/check-punctuation.mjs
+      - run: pnpm exec oxlint --deny-warnings scripts release.config.mjs
+      - run: pnpm exec oxfmt --config apps/desktop/.oxfmtrc.json --check scripts release.config.mjs
+      - run: pnpm --filter @twigchat/desktop lint
+      - run: pnpm --filter @twigchat/desktop type-check
+      - run: pnpm test:release
+      - run: pnpm --filter @twigchat/desktop test
+      - run: cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml
       - run: pnpm --filter @twigchat/desktop test:layout
         id: layout
         env:
@@ -51,3 +87,29 @@ jobs:
           $bundles = 'apps/desktop/src-tauri/target/release/bundle/nsis'
           $version = (Get-Content -Raw apps/desktop/package.json | ConvertFrom-Json).version
           ./apps/desktop/scripts/windows/verify-installer.ps1 -PreviousInstaller "$bundles/Twigchat_0.0.9_x64-setup.exe" -Installer "$bundles/Twigchat_${version}_x64-setup.exe"
+
+  page:
+    needs: changes
+    if: github.event_name == 'pull_request' && needs.changes.outputs.page == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @twigchat/page lint
+      - run: pnpm --filter @twigchat/page test
+
+  worker:
+    needs: changes
+    if: github.event_name == 'pull_request' && needs.changes.outputs.worker == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
+      - run: node --test apps/server/worker.test.js

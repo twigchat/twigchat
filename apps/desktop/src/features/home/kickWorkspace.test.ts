@@ -654,7 +654,7 @@ test('a configured Kick search joins the right room and sends a reply as its Kic
     await app.get('[aria-label="Send message"]').trigger('click')
     await flushPromises()
     expect(app.text()).toContain('Kick accepts up to 500 characters')
-    expect(draftField(app).text).toBe('Another reply')
+    expect(draftField(app).text).toBe('')
   } finally {
     app.unmount()
   }

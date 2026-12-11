@@ -2,7 +2,7 @@ import { settleChat } from '../chat/settleChat.fixture'
 import { draftField } from '../chat/draftField.fixture'
 import { flushPromises } from '@vue/test-utils'
 import { expect, test } from 'vitest'
-import { invokeCommand, message, openDesktop, viewer } from './joinedChats.fixture'
+import { invokeCommand, message, openDesktop, pond, viewer } from './joinedChats.fixture'
 
 test('a room denied during recovery explains why in the toast while its neighbor keeps reading', async () => {
   const { app, feed, open, sends } = openDesktop()
@@ -48,6 +48,60 @@ test('a room denied during recovery explains why in the toast while its neighbor
   }
 })
 
+test('a kept room that fails verification can retry on reselection', async () => {
+  const { app, open, feed, selections } = openDesktop({
+    channels: [{ ...pond, keepConnection: true }],
+  })
+  try {
+    await flushPromises()
+    await open('pond')
+    const previous = selections.get('pond')
+    await draftField(app).fill('saved draft')
+    feed('pond')({ kind: 'unverified' })
+    await app.get('nav [aria-label="Open Home"]').trigger('click')
+    await open('pond')
+    await flushPromises()
+    expect(selections.get('pond')).not.toBe(previous)
+    expect(draftField(app).text).toBe('saved draft')
+    feed('pond')(message('recovered', 'Reading again'))
+    await settleChat()
+    expect(app.get('[data-message-id="recovered"]').text()).toContain('Reading again')
+  } finally {
+    app.unmount()
+  }
+})
+
+test('a verified replacement reconciles a sending retry whose event reached a closed reader', async () => {
+  const { app, open, feed, deferJoins, sends } = openDesktop({
+    channels: [{ ...pond, keepConnection: false }],
+  })
+  try {
+    await flushPromises()
+    await open('pond')
+    await draftField(app).fill('protected draft')
+    const original = feed('pond')
+    original({ kind: 'read-only', reason: 'banned' })
+    await flushPromises()
+    await app
+      .findAll('button')
+      .find((button) => button.text() === 'Retry sending')!
+      .trigger('click')
+    deferJoins()
+    await app.get('nav [aria-label="Open Home"]').trigger('click')
+    original({ kind: 'sending-ready' })
+    await open('pond')
+    expect(draftField(app).readOnly).toBe(true)
+    feed('pond')({ kind: 'joined' })
+    await flushPromises()
+    expect(draftField(app).readOnly).toBe(false)
+    expect(app.find('.toast').exists()).toBe(false)
+    expect(draftField(app).text).toBe('protected draft')
+    expect(sends()).toHaveLength(0)
+  } finally {
+    app.unmount()
+  }
+})
+
 test('revoking the viewer grant retires both readers and preserves both conversations through sign-in', async () => {
   const { app, feed, open, changeAccount, receipts, sends } = openDesktop()
 
@@ -81,7 +135,7 @@ test('revoking the viewer grant retires both readers and preserves both conversa
     expect(draftField(app).text).toBe('fern draft')
     expect(app.get('[aria-label="Send message"]').attributes('disabled')).toBeDefined()
     await open('pond')
-    expect(draftField(app).text).toBe('pond draft')
+    expect(draftField(app).text).toBe('')
     expect(app.findAll('[data-message-id] p').map((row) => row.text())).toEqual(['pond history'])
     expect(app.get('[data-message-id="pond-1"]').attributes('aria-description')).toBeUndefined()
     expect(invokeCommand.mock.calls.filter(([name]) => name === 'close_channel')).toHaveLength(2)

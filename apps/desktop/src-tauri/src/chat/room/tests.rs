@@ -25,14 +25,11 @@ struct Conversation {
     updates: mpsc::UnboundedReceiver<Value>,
     session: JoinHandle<()>,
     socket: WebSocketStream<TcpStream>,
+    wire: TcpListener,
 }
 
 impl Conversation {
     async fn join() -> Self {
-        Self::join_with_guests(None).await
-    }
-
-    async fn join_with_guests(guests: Option<GuestReaders>) -> Self {
         let mut http = Server::new_async().await;
         let base = format!("{}/helix/", http.url()).parse().unwrap();
         let helix = Helix::for_test_server("client".into(), base);
@@ -66,24 +63,16 @@ impl Conversation {
             .await;
         let subscriptions = http
             .mock("POST", "/helix/eventsub/subscriptions")
-            .match_body(mockito::Matcher::PartialJson(
-                json!({"condition":{"user_id":"42"}}),
-            ))
-            .with_status(202)
-            .with_body_from_request(|request| {
-                let body: Value = serde_json::from_slice(request.body().unwrap()).unwrap();
-                json!({"data":[{"id":body["type"],"status":"enabled"}]})
-                    .to_string()
-                    .into_bytes()
-            })
-            .expect(5)
+            .expect(0)
             .create_async()
             .await;
         let wire = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let endpoint = format!("ws://{}/ws", wire.local_addr().unwrap())
+        let endpoint: url::Url = format!("ws://{}/ws", wire.local_addr().unwrap())
             .parse()
             .unwrap();
-        let eventsub = EventSub::for_test_server(helix.clone(), endpoint);
+        let guests = GuestReaders::new(endpoint.as_str());
+        let eventsub =
+            EventSub::for_test_server(helix.clone(), "ws://127.0.0.1:9".parse().unwrap());
         let (publish, updates) = mpsc::unbounded_channel();
         let directory = tempfile::tempdir().unwrap();
         let rooms = Arc::new(SignedInRooms::new(Workspace::new(directory.path().into())));
@@ -103,18 +92,11 @@ impl Conversation {
             let (room, accounts, helix) = (room.clone(), accounts.clone(), helix.clone());
             let rooms = Arc::clone(&rooms);
             tokio::spawn(async move {
-                room.run(accounts, helix, eventsub, &rooms, guests.as_ref())
-                    .await;
+                room.run(accounts, helix, eventsub, &rooms, &guests).await;
                 rooms.finished("pond", &room);
             })
         };
-        let (stream, _) = timeout(WAIT, wire.accept()).await.unwrap().unwrap();
-        let mut socket = accept_async(stream).await.unwrap();
-        socket.send(Message::text(json!({
-            "metadata":{"message_id":"welcome","message_type":"session_welcome","message_timestamp":"2026-11-28T18:29:59Z"},
-            "payload":{"session":{"id":"pond-session","keepalive_timeout_seconds":30}}
-        }).to_string())).await.unwrap();
-
+        let socket = highlights::accept_irc(&wire, "19").await;
         let mut conversation = Self {
             accounts,
             helix,
@@ -125,6 +107,7 @@ impl Conversation {
             updates,
             session,
             socket,
+            wire,
         };
         let fixture: Value = serde_json::from_str(FIXTURE).unwrap();
         let restored = Workspace::new(conversation.directory.path().into())
@@ -138,7 +121,7 @@ impl Conversation {
                 "membershipId": restored[0].membership_id, "streamLinks":[{"url":"https://www.twitch.tv/pond"}]
             }}})
         );
-        assert_eq!(conversation.next_update().await, fixture["joined"]);
+        assert_eq!(conversation.next_update().await, fixture["joined"].clone());
         assert_eq!(
             restored
                 .iter()
@@ -174,7 +157,17 @@ impl Conversation {
         let (session, accounts, helix) = (room.clone(), self.accounts.clone(), self.helix.clone());
         let eventsub =
             EventSub::for_test_server(helix.clone(), "ws://127.0.0.1:9".parse().unwrap());
-        tokio::spawn(async move { session.run(accounts, helix, eventsub, &rooms, None).await });
+        tokio::spawn(async move {
+            session
+                .run(
+                    accounts,
+                    helix,
+                    eventsub,
+                    &rooms,
+                    &GuestReaders::new("ws://127.0.0.1:9"),
+                )
+                .await
+        });
         (room, updates)
     }
 
@@ -324,7 +317,7 @@ async fn reopening_by_id_refreshes_a_rename_and_preserves_the_saved_entry_when_l
 }
 
 #[tokio::test]
-async fn an_accepted_send_and_its_echo_share_an_id_and_a_later_send_ban_ends_the_room() {
+async fn an_accepted_send_and_its_echo_share_an_id_and_a_later_send_ban_keeps_reading() {
     let mut chat = Conversation::join().await;
     let fixture: Value = serde_json::from_str(FIXTURE).unwrap();
     let accepted = chat
@@ -340,23 +333,24 @@ async fn an_accepted_send_and_its_echo_share_an_id_and_a_later_send_ban_ends_the
     assert_eq!(chat.send("Evening, pond.").await, fixture["accepted"]);
     accepted.assert_async().await;
 
-    chat.socket.send(Message::text(json!({
-        "metadata":{"message_id":"echo","message_type":"notification","message_timestamp":"2026-11-28T18:30:00Z"},
-        "payload":{
-            "subscription":{"id":"channel.chat.message","type":"channel.chat.message","condition":{"broadcaster_user_id":"19","user_id":"42"}},
-            "event":{"broadcaster_user_id":"19","chatter_user_id":"42","chatter_user_name":"RiverFern",
-                "message_id":"pond-1","message":{"text":"Evening, pond."}}
-        }
-    }).to_string())).await.unwrap();
-    assert_eq!(chat.next_update().await, fixture["echo"]);
+    chat.socket.send(Message::text("@id=pond-1;room-id=19;user-id=42;display-name=RiverFern;tmi-sent-ts=1795890600000 :riverfern!r@r PRIVMSG #pond :Evening, pond.\r\n")).await.unwrap();
+    let echo = chat.next_update().await;
+    assert_eq!(echo["update"]["id"], fixture["echo"]["update"]["id"]);
+    assert_eq!(echo["update"]["text"], fixture["echo"]["update"]["text"]);
+    assert_eq!(echo["update"]["senderLogin"], "riverfern");
 
     let ban = chat.http.mock("POST", "/helix/chat/messages")
         .with_body(r#"{"data":[{"is_sent":false,"drop_reason":{"code":"user_banned","message":"Banned from this channel."}}]}"#)
         .expect(1).create_async().await;
-    // Drop the current socket so the send-side ban must cancel even a pending reconnect.
+    // The send-side ban must survive a pending public-reader reconnect.
     chat.socket.close(None).await.unwrap();
     assert_eq!(chat.send("A second message").await["kind"], "banned");
     assert_eq!(chat.next_update().await, fixture["banned"]);
+    let mut restored = highlights::accept_irc(&chat.wire, "19").await;
+    assert_eq!(chat.next_update().await["update"]["kind"], "read-only");
+    restored.send(Message::text("@id=after-ban;room-id=19;user-id=8;tmi-sent-ts=1795890600001 :creek!c@c PRIVMSG #pond :Still reading\r\n")).await.unwrap();
+    assert_eq!(chat.next_update().await["update"]["id"], "after-ban");
+    chat.room.close();
     timeout(WAIT, &mut chat.session).await.unwrap().unwrap();
     assert_eq!(chat.send("A stale draft").await["kind"], "rejected");
     ban.assert_async().await;
@@ -385,4 +379,6 @@ async fn leaving_or_removing_the_viewer_prevents_another_outbound_send() {
 }
 
 mod highlights;
+mod reading;
+mod review;
 mod sending;

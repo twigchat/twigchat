@@ -3,8 +3,16 @@
     :label="`#${conversation.login}`"
     :notice="chatNotice"
     :notice-key="toastContext"
-    :notice-action="!kick && conversation.readOnly ? 'Sign in to send' : undefined"
-    @notice-action="emit('account')"
+    :notice-action="
+      conversation.sendingRetryAvailable
+        ? 'Retry sending'
+        : !kick && conversation.readOnly && access?.kind !== 'viewer'
+          ? 'Sign in to send'
+          : undefined
+    "
+    @notice-action="
+      conversation.sendingRetryAvailable ? conversation.retrySending() : emit('account')
+    "
     @notice-dismissed="editor?.focus()"
   >
     <ChatTimeline
@@ -142,7 +150,7 @@ function setReply(parent?: ReplyParent) {
 }
 
 const restriction = computed(() => {
-  if (props.conversation.status === 'banned') {
+  if (props.conversation.restricted) {
     return props.conversation.notice || "You are banned from this channel's chat."
   }
 })

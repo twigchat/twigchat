@@ -1,15 +1,16 @@
 name: Deploy Kick sign-in
 
 on:
-  push:
-    branches: [main]
-    paths: ['apps/server/**', '.github/workflows/kick-auth.yml']
+  workflow_call:
   workflow_dispatch:
 
 permissions:
   contents: read
 
-concurrency: kick-auth-production
+concurrency:
+  group: kick-auth-production-${{ github.ref }}
+  queue: max
+  cancel-in-progress: false
 
 jobs:
   deploy:
@@ -20,6 +21,9 @@ jobs:
         working-directory: apps/server
     steps:
       - uses: actions/checkout@v6
+        with:
+          # A delayed older dispatcher must not roll production back.
+          ref: main
       - uses: actions/setup-node@v6
         with:
           node-version-file: .nvmrc

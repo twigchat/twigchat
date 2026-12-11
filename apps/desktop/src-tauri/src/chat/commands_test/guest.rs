@@ -12,6 +12,11 @@ async fn open_reader(
     login: &str,
     saved: Option<&Value>,
 ) -> WebSocketStream<TcpStream> {
+    open_registration(desktop, selection, login, saved);
+    guest_socket(peer).await
+}
+
+fn open_registration(desktop: &Desktop, selection: &str, login: &str, saved: Option<&Value>) {
     desktop.invoke(
         "open_guest_channel",
         json!({
@@ -21,10 +26,13 @@ async fn open_reader(
             "membershipId": saved.map(|channel| &channel["membershipId"]),
         }),
     );
-    guest_socket(peer).await
 }
 
 async fn guest_socket(peer: &TcpListener) -> WebSocketStream<TcpStream> {
+    guest_socket_join(peer).await.0
+}
+
+async fn guest_socket_join(peer: &TcpListener) -> (WebSocketStream<TcpStream>, String) {
     let (tcp, _) = tokio::time::timeout(Duration::from_secs(5), peer.accept())
         .await
         .unwrap()
@@ -34,7 +42,14 @@ async fn guest_socket(peer: &TcpListener) -> WebSocketStream<TcpStream> {
         .send(Message::text(":tmi.twitch.tv 001 guest :Welcome"))
         .await
         .unwrap();
-    socket
+    loop {
+        let frame = socket.next().await.unwrap().unwrap();
+        if let Ok(text) = frame.to_text()
+            && text.starts_with("JOIN #")
+        {
+            return (socket, text.to_owned());
+        }
+    }
 }
 
 async fn expect_closed(mut socket: WebSocketStream<TcpStream>) {
@@ -156,6 +171,7 @@ async fn a_pending_search_result_joins_as_a_guest_only_if_its_broadcaster_id_sti
         .unwrap();
     assert_eq!(desktop.next_update().await["update"]["kind"], "unverified");
     assert_eq!(desktop.invoke("list_joined_channels", json!({})), json!([]));
+    expect_closed(renamed).await;
 
     let mut same = open_reader(&desktop, &peer, "original", "pond", Some(&target)).await;
     let saved = verify(&mut desktop, &mut same, "pond", "19").await;
@@ -212,7 +228,7 @@ async fn leaving_kick_during_a_guest_join_preserves_the_twitch_reader_with_the_s
 }
 
 #[tokio::test]
-async fn two_signed_out_readers_verify_their_own_room_and_deliver_background_moderation() {
+async fn two_signed_out_rooms_share_the_socket_and_deliver_background_moderation() {
     let directory = tempfile::tempdir().unwrap();
     let server = Server::new_async().await;
     let peer = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -226,30 +242,20 @@ async fn two_signed_out_readers_verify_their_own_room_and_deliver_background_mod
         .remembered
         .check_due()
         .await;
-    let mut pond = open_reader(&desktop, &peer, "first", "pond", None).await;
-    assert_eq!(desktop.invoke("list_joined_channels", json!({})), json!([]));
-    pond.send(Message::text(
-        "@id=early;room-id=19;user-id=6;tmi-sent-ts=1000 :fern!f@f PRIVMSG #pond :early",
-    ))
-    .await
-    .unwrap();
-    let channel = verify(&mut desktop, &mut pond, "pond", "19").await;
-    let mut second = open_reader(&desktop, &peer, "second", "snail", None).await;
-    let other = verify(&mut desktop, &mut second, "snail", "72").await;
-
-    pond.send(Message::text(concat!(
+    let mut socket = open_reader(&desktop, &peer, "first", "pond", None).await;
+    let pond = verify(&mut desktop, &mut socket, "pond", "19").await;
+    open_registration(&desktop, "second", "snail", None);
+    assert_eq!(super::joined::text(&mut socket).await, "JOIN #snail");
+    let snail = verify(&mut desktop, &mut socket, "snail", "72").await;
+    socket.send(Message::text(concat!(
         "@id=m1;room-id=19;user-id=6;tmi-sent-ts=1000 :fern!f@f PRIVMSG #pond :message in A\r\n",
-        "@target-msg-id=m1 :tmi.twitch.tv CLEARMSG #pond :message in A"
-    )))
-    .await
-    .unwrap();
-    let message = desktop.next_update().await;
-    assert_eq!(message["channel"], "pond");
-    assert_eq!(message["update"]["text"], "message in A");
-    let deleted = desktop.next_update().await;
-    assert_eq!(deleted["channel"], "pond");
-    assert_eq!(deleted["update"]["kind"], "delete");
-    assert_eq!(deleted["update"]["id"], message["update"]["id"]);
+        "@target-msg-id=m1 :tmi.twitch.tv CLEARMSG #pond :message in A\r\n"
+    ))).await.unwrap();
+    assert_eq!(
+        desktop.next_update().await["update"]["text"],
+        "message in A"
+    );
+    assert_eq!(desktop.next_update().await["update"]["kind"], "delete");
     assert!(
         desktop
             .try_invoke(
@@ -258,36 +264,19 @@ async fn two_signed_out_readers_verify_their_own_room_and_deliver_background_mod
             )
             .is_err()
     );
-
-    pond.close(None).await.unwrap();
-    let mut rejoining = guest_socket(&peer).await;
-    assert_eq!(
-        desktop.invoke(
-            "leave_channel",
-            json!({"id":"19","membershipId":channel["membershipId"]})
-        ),
-        true
+    desktop.invoke(
+        "leave_channel",
+        json!({"id":"19","membershipId":pond["membershipId"]}),
     );
-    // The room may have closed before its replacement socket returns the channel ID.
-    let _ = rejoining
-        .send(Message::text(concat!(
-            "@room-id=19 :tmi.twitch.tv ROOMSTATE #pond\r\n",
-            "@id=late;room-id=19;user-id=6;tmi-sent-ts=2000 :fern!f@f PRIVMSG #pond :already left"
-        )))
-        .await;
-    expect_closed(rejoining).await;
-    second
+    assert_eq!(super::joined::text(&mut socket).await, "PART #pond");
+    socket.send(Message::text("@id=m2;room-id=72;user-id=6;tmi-sent-ts=2000 :fern!f@f PRIVMSG #snail :still joined\r\n")).await.unwrap();
+    assert_eq!(
+        desktop.next_update().await["update"]["text"],
+        "still joined"
+    );
+    socket
         .send(Message::text(
-            "@id=m2;room-id=72;user-id=6;tmi-sent-ts=2000 :fern!f@f PRIVMSG #snail :still joined",
-        ))
-        .await
-        .unwrap();
-    let message = desktop.next_update().await;
-    assert_eq!(message["channel"], "snail");
-    assert_eq!(message["update"]["text"], "still joined");
-    second
-        .send(Message::text(
-            "@msg-id=no_permission :tmi.twitch.tv NOTICE #snail :Denied",
+            "@msg-id=no_permission :tmi.twitch.tv NOTICE #snail :Denied\r\n",
         ))
         .await
         .unwrap();
@@ -295,10 +284,10 @@ async fn two_signed_out_readers_verify_their_own_room_and_deliver_background_mod
         desktop.next_update().await,
         json!({"channel":"snail","update":{"kind":"inaccessible"}})
     );
-    expect_closed(second).await;
+    expect_closed(socket).await;
     assert_eq!(
         desktop.invoke("list_joined_channels", json!({})),
-        json!([other])
+        json!([snail])
     );
 }
 
@@ -339,7 +328,12 @@ async fn restored_guest_membership_refuses_a_reused_login_and_survives_a_network
     );
 
     let mut missing = open_reader(&reopened, &peer, "missing", "unknown", None).await;
-    missing.close(None).await.unwrap();
+    missing
+        .send(Message::text(
+            "@room-id=invalid :tmi.twitch.tv ROOMSTATE #unknown\r\n",
+        ))
+        .await
+        .unwrap();
     assert_eq!(
         reopened.next_update().await,
         json!({"channel":"unknown","update":{"kind":"unverified"}})
@@ -347,6 +341,57 @@ async fn restored_guest_membership_refuses_a_reused_login_and_survives_a_network
     assert_eq!(
         reopened.invoke("list_joined_channels", json!({})),
         json!([saved])
+    );
+}
+
+#[tokio::test]
+async fn a_shared_reconnect_retries_a_guest_room_still_waiting_for_its_first_identity() {
+    let directory = tempfile::tempdir().unwrap();
+    let server = Server::new_async().await;
+    let peer = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let endpoint = format!("ws://{}", peer.local_addr().unwrap())
+        .parse()
+        .unwrap();
+    let mut desktop = Desktop::launch(directory.path(), &server, &endpoint);
+    desktop
+        .app
+        .state::<Arc<Accounts>>()
+        .remembered
+        .check_due()
+        .await;
+    let mut original = open_reader(&desktop, &peer, "pond", "pond", None).await;
+    verify(&mut desktop, &mut original, "pond", "19").await;
+    open_registration(&desktop, "snail", "snail", None);
+    assert_eq!(super::joined::text(&mut original).await, "JOIN #snail");
+    original
+        .send(Message::text(":tmi.twitch.tv RECONNECT\r\n"))
+        .await
+        .unwrap();
+    let (mut restored, first_join) = guest_socket_join(&peer).await;
+    let second_join = super::joined::text(&mut restored).await;
+    for join in [first_join, second_join] {
+        let login = join.strip_prefix("JOIN #").unwrap();
+        let id = match login {
+            "pond" => "19",
+            "snail" => "72",
+            _ => panic!("unexpected room"),
+        };
+        restored
+            .send(Message::text(format!(
+                "@room-id={id} :tmi.twitch.tv ROOMSTATE #{login}\r\n"
+            )))
+            .await
+            .unwrap();
+    }
+    assert_eq!(
+        desktop.next_update().await["update"]["kind"],
+        "channel-resolved"
+    );
+    assert_eq!(desktop.next_update().await["update"]["kind"], "joined");
+    restored.send(Message::text("@id=new-room;room-id=72;user-id=8;tmi-sent-ts=1000 :creek!c@c PRIVMSG #snail :Recovered new room\r\n")).await.unwrap();
+    assert_eq!(
+        desktop.next_update().await["update"]["text"],
+        "Recovered new room"
     );
 }
 
@@ -363,7 +408,7 @@ async fn closing_a_guest_reader_or_signing_in_cancels_pending_room_verification(
     accounts.remembered.check_due().await;
 
     let first = open_reader(&desktop, &peer, "closed", "pond", None).await;
-    let second = open_reader(&desktop, &peer, "guest", "snail", None).await;
+    open_registration(&desktop, "guest", "snail", None);
     desktop.invoke("close_channel", json!({"selection":"closed"}));
     accounts
         .remembered
@@ -382,9 +427,7 @@ async fn closing_a_guest_reader_or_signing_in_cancels_pending_room_verification(
         .await
         .unwrap();
 
-    for socket in [first, second] {
-        expect_closed(socket).await;
-    }
+    expect_closed(first).await;
     assert_eq!(desktop.invoke("list_joined_channels", json!({})), json!([]));
 }
 
@@ -439,7 +482,8 @@ async fn an_occupied_workspace_lock_does_not_hold_guest_close_or_account_changes
     let accounts = desktop.app.state::<Arc<Accounts>>().inner().clone();
     accounts.remembered.check_due().await;
     let mut first = open_reader(&desktop, &peer, "first", "pond", None).await;
-    let mut second = open_reader(&desktop, &peer, "second", "snail", None).await;
+    open_registration(&desktop, "second", "snail", None);
+    assert_eq!(super::joined::text(&mut first).await, "JOIN #snail");
 
     // Emulate another Twigchat process holding the workspace transaction open.
     let lock = std::fs::File::create(directory.path().join("joined-channels.lock")).unwrap();
@@ -450,7 +494,8 @@ async fn an_occupied_workspace_lock_does_not_hold_guest_close_or_account_changes
         drop(lock);
         ready.expect("Close and sign-in both finished before the storage lock was released");
     });
-    for (socket, login, id) in [(&mut first, "pond", "19"), (&mut second, "snail", "72")] {
+    for (login, id) in [("pond", "19"), ("snail", "72")] {
+        let socket = &mut first;
         socket
             .send(Message::text(format!(
                 "PING :seen\r\n@room-id={id} :tmi.twitch.tv ROOMSTATE #{login}"

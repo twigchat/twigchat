@@ -14,6 +14,15 @@ pub(super) enum ReadDenial {
 }
 
 impl ReadDenial {
+    pub fn reading(self) -> ChatUpdate {
+        ChatUpdate::ReadOnly {
+            reason: match self {
+                Self::Banned => super::ReadRestriction::Banned,
+                Self::Inaccessible => super::ReadRestriction::Restricted,
+            },
+        }
+    }
+
     pub fn update(self) -> ChatUpdate {
         match self {
             Self::Inaccessible => ChatUpdate::Inaccessible,
@@ -167,6 +176,19 @@ impl SignedInRooms {
                                 && Some(channel.membership_id.as_str()) == current
                         })
             })
+        })
+        .await
+        .map_err(|_| ChatUpdate::Unavailable)?
+    }
+
+    pub(super) async fn restore_saved(
+        self: &Arc<Self>,
+        room: Arc<Room>,
+    ) -> Result<JoinedChannel, ChatUpdate> {
+        let rooms = Arc::clone(self);
+        tauri::async_runtime::spawn_blocking(move || {
+            let _change = rooms.membership_change.lock().expect("membership change");
+            room.confirm_saved(&rooms)
         })
         .await
         .map_err(|_| ChatUpdate::Unavailable)?

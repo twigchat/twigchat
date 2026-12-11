@@ -7,9 +7,8 @@ async fn confirmed_emote_usage_survives_reopening_the_workspace() {
     let (mut desktop, wire, _) = launch(directory.path(), &server).await;
     assert_eq!(desktop.invoke("get_emote_usage", json!({})), json!({}));
     desktop.sign_in_as("42").await;
-    let _subscriptions = subscriptions(&mut server, "42", "ranking", "", 5).await;
     open(&mut desktop, &mut server, "pond", "19", "active").await;
-    let _socket = welcome(&wire, "ranking").await;
+    let _socket = welcome(&wire, &[("pond", "19")]).await;
     assert_eq!(desktop.next_update().await["update"]["kind"], "joined");
 
     let text = "Keepo Keepo ordinary Kappa";
@@ -30,7 +29,7 @@ async fn confirmed_emote_usage_survives_reopening_the_workspace() {
 
     for (expected, response) in [
         (
-            "rejected",
+            "dropped",
             json!({"is_sent":false,"drop_reason":{"code":"msg_rejected"}}),
         ),
         (

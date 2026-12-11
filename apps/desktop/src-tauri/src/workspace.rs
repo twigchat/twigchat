@@ -145,6 +145,22 @@ impl Workspace {
         Ok(channels)
     }
 
+    pub(crate) fn saved_channel(
+        &self,
+        platform: Platform,
+        id: &str,
+        membership: &str,
+    ) -> Result<Option<JoinedChannel>, String> {
+        let _lock = self
+            .lock_file("joined-channels.lock")
+            .map_err(|_| "Couldn't read the saved channel list on this PC.")?;
+        Ok(self.list()?.into_iter().find(|channel| {
+            channel.profile.platform == platform
+                && channel.profile.id == id
+                && channel.membership_id == membership
+        }))
+    }
+
     /// Apply a lookup only if its starting membership (or absence) is still current.
     pub(crate) fn resolve(
         &self,

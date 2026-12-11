@@ -39,7 +39,7 @@ impl PendingFrames {
         let Some(topic) = TOPICS
             .iter()
             .copied()
-            .chain([whispers::TOPIC])
+            .chain([whispers::TOPIC, STREAM_ONLINE])
             .find(|topic| frame.payload["subscription"]["type"] == *topic)
         else {
             return Ok(());
@@ -340,7 +340,13 @@ impl Routes {
             route.deliver(frame)?;
         }
         if route.member.active() {
-            route.member.joined();
+            if route.member.streams_only {
+                route
+                    .member
+                    .watch_stream(route.ids.contains_key(STREAM_ONLINE));
+            } else {
+                route.member.joined();
+            }
             for frame in pending.notifications() {
                 route.deliver(&frame)?;
             }

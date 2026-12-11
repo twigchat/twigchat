@@ -2,7 +2,36 @@ import { settleChat } from '../chat/settleChat.fixture'
 import { draftField } from '../chat/draftField.fixture'
 import { flushPromises } from '@vue/test-utils'
 import { expect, test } from 'vitest'
-import { invokeCommand, message, openDesktop, viewer } from './joinedChats.fixture'
+import { invokeCommand, message, openDesktop, pond, viewer } from './joinedChats.fixture'
+
+test.each([false, true])(
+  'account replacement discards a locked private command (resting = %s)',
+  async (resting) => {
+    for (const signOut of [false, true]) {
+      const { app, open, feed, changeAccount } = openDesktop({
+        channels: [{ ...pond, keepConnection: !resting }],
+      })
+      try {
+        await flushPromises()
+        await open('pond')
+        await draftField(app).fill('/w pebble fictional private draft')
+        feed('pond')({ kind: 'read-only', reason: 'banned' })
+        if (resting) await app.get('nav [aria-label="Open Home"]').trigger('click')
+        changeAccount(
+          signOut
+            ? { kind: 'signed-out', generation: 1 }
+            : { kind: 'signed-in', viewer: { id: '27', login: 'reed' }, generation: 1 },
+        )
+        await flushPromises()
+        await open('pond')
+        expect(draftField(app).text).toBe('')
+        expect(app.text()).not.toContain('fictional private draft')
+      } finally {
+        app.unmount()
+      }
+    }
+  },
+)
 
 test('a new signed-out session replaces public readers even when the account update skips a sign-in', async () => {
   const { app, open, feed, selections, changeAccount } = openDesktop()
@@ -102,7 +131,7 @@ test('a new sign-in by the same viewer retires the old send even if account upda
     const currentSelection = selections.get('pond')
 
     expect(currentSelection).not.toBe(oldSelection)
-    expect(draftField(app).text).toBe('from the first session')
+    expect(draftField(app).text).toBe('')
     await draftField(app).fill('from the next session')
     await send().trigger('click')
     oldFeed({ kind: 'banned' })

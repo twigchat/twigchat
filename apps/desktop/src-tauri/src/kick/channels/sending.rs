@@ -126,29 +126,25 @@ async fn post(
         })?;
     let status = response.status();
     if status.is_client_error() {
-        let reason = match status {
-            StatusCode::UNAUTHORIZED => "Kick rejected this sign-in. Check your Kick account.",
-            StatusCode::FORBIDDEN => "Kick denied permission to send in this channel.",
-            StatusCode::TOO_MANY_REQUESTS => "Kick's chat rate limit is active. Try again shortly.",
-            _ => "Kick rejected this message.",
-        };
-        return Err((
-            status == StatusCode::UNAUTHORIZED,
-            SendOutcome::Rejected {
-                reason: reason.into(),
+        let outcome = match status {
+            StatusCode::UNAUTHORIZED => SendOutcome::Rejected {
+                reason: "Kick rejected this sign-in. Check your Kick account.".into(),
             },
-        ));
+            StatusCode::FORBIDDEN => SendOutcome::PermissionDenied {
+                reason: "Kick denied permission to send in this channel.".into(),
+            },
+            StatusCode::TOO_MANY_REQUESTS => SendOutcome::Rejected {
+                reason: "Kick's chat rate limit is active. Try again shortly.".into(),
+            },
+            _ => SendOutcome::Dropped,
+        };
+        return Err((status == StatusCode::UNAUTHORIZED, outcome));
     }
     let sent: Receipt = read_data(response)
         .await
         .map_err(|_| (false, SendOutcome::Unknown))?;
     if !sent.is_sent {
-        return Err((
-            false,
-            SendOutcome::Rejected {
-                reason: "Kick did not send this message.".into(),
-            },
-        ));
+        return Err((false, SendOutcome::Dropped));
     }
     sent.message_id
         .filter(|id| !id.is_empty())
@@ -158,6 +154,74 @@ async fn post(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn permission_denials_end_a_hold_and_generic_http_rejections_are_silent() {
+        let mut server = mockito::Server::new_async().await;
+        let api = Api::new(format!("{}/", server.url()).parse().unwrap()).unwrap();
+        for (status, expected) in [
+            (
+                403,
+                serde_json::json!({"kind":"permission-denied","reason":"Kick denied permission to send in this channel."}),
+            ),
+            (400, serde_json::json!({"kind":"dropped"})),
+            (404, serde_json::json!({"kind":"dropped"})),
+            (422, serde_json::json!({"kind":"dropped"})),
+            (
+                401,
+                serde_json::json!({"kind":"rejected","reason":"Kick rejected this sign-in. Check your Kick account."}),
+            ),
+            (
+                429,
+                serde_json::json!({"kind":"rejected","reason":"Kick's chat rate limit is active. Try again shortly."}),
+            ),
+        ] {
+            let request = server
+                .mock("POST", "/chat")
+                .with_status(status)
+                .expect(1)
+                .create_async()
+                .await;
+            let (unauthorized, outcome) = post(
+                &api,
+                "viewer-token",
+                &serde_json::json!({"content":"hello"}),
+            )
+            .await
+            .err()
+            .expect("send denied");
+            assert_eq!(unauthorized, status == 401);
+            assert_eq!(serde_json::to_value(outcome).unwrap(), expected);
+            request.assert_async().await;
+            request.remove_async().await;
+        }
+    }
+
+    #[tokio::test]
+    async fn an_explicitly_unsent_receipt_is_a_silent_drop() {
+        let mut server = mockito::Server::new_async().await;
+        let api = Api::new(format!("{}/", server.url()).parse().unwrap()).unwrap();
+        let request = server
+            .mock("POST", "/chat")
+            .with_body(r#"{"data":{"is_sent":false,"message_id":null}}"#)
+            .expect(1)
+            .create_async()
+            .await;
+        let result = post(
+            &api,
+            "viewer-token",
+            &serde_json::json!({"content":"hello"}),
+        )
+        .await;
+        let (unauthorized, outcome) = result.err().expect("Kick explicitly did not send");
+        assert!(!unauthorized);
+        assert_eq!(
+            serde_json::to_value(outcome).unwrap(),
+            serde_json::json!({"kind":"dropped"}),
+        );
+        request.assert_async().await;
+    }
+
     #[test]
     fn text_limits_count_graphemes_and_bytes_before_submitting() {
         assert!(validate_text(&"e\u{301}".repeat(500)).is_ok());

@@ -92,7 +92,7 @@ export async function verifyPendingEmoteSend(page) {
     window.releaseDelivery()
   })
   await layout(page)
-  assert.equal(await draft.textContent(), 'Kappa Kappa Kappa')
+  assert.equal(await draft.textContent(), '')
   await draft.fill('k')
   await draft.press('Tab')
   assert.equal(await draft.locator('[data-draft-emote]').getAttribute('data-draft-emote'), 'Kappa')

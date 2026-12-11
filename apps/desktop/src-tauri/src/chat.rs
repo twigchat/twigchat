@@ -72,6 +72,8 @@ pub(crate) use message_style::sender_color;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub(crate) struct ModerationNotice {
+    #[serde(skip)]
+    banned: bool,
     text: String,
     exact: bool,
     name: String,
@@ -116,6 +118,10 @@ pub(crate) enum ChatUpdate {
         channel: JoinedChannel,
     },
     Joined,
+    SendingReady,
+    ReadOnly {
+        reason: ReadRestriction,
+    },
     StreamWatch {
         active: bool,
     },
@@ -154,10 +160,6 @@ pub(crate) enum ChatUpdate {
         fragments: Option<Vec<MessageFragment>>,
         timestamp: String,
     },
-    MessageHighlight {
-        id: String,
-        highlight: MessageHighlight,
-    },
     Notice {
         id: String,
         text: String,
@@ -182,6 +184,13 @@ pub(crate) enum ChatUpdate {
         event_id: String,
         timestamp: String,
     },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub(crate) enum ReadRestriction {
+    Banned,
+    Restricted,
 }
 
 impl ChatUpdate {
@@ -233,12 +242,16 @@ pub(crate) enum SendOutcome {
     Rejected {
         reason: String,
     },
+    PermissionDenied {
+        reason: String,
+    },
     Held {
         reason: String,
     },
     Banned {
         reason: String,
     },
+    Dropped,
     Unknown,
 }
 
@@ -481,8 +494,7 @@ pub(crate) fn open_channel(
     let rooms = Arc::clone(&chat.rooms);
     let guests = Arc::clone(&chat.guests);
     tauri::async_runtime::spawn(async move {
-        let moderation = (!cfg!(test)).then_some(guests.as_ref());
-        room.run(accounts, helix, eventsub, &rooms, moderation)
+        room.run(accounts, helix, eventsub, &rooms, guests.as_ref())
             .await;
         rooms.finished(&selection, &room);
     });
@@ -538,6 +550,14 @@ pub(crate) async fn record_emote_usage(
         .await
         .map_err(|_| error)?
         .map_err(|_| error.into())
+}
+
+#[tauri::command]
+pub(crate) fn retry_chat_sending(chat: State<'_, Chat>, selection: String) -> Result<(), String> {
+    chat.rooms
+        .reader(&selection)
+        .ok_or("This chat has closed.")?
+        .retry_sending()
 }
 
 #[tauri::command]

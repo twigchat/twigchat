@@ -13,7 +13,16 @@
 import UiIcon from './UiIcon.vue'
 
 defineProps<{
-  variant?: 'primary' | 'secondary' | 'row' | 'text' | 'tile' | 'option' | 'on-accent' | 'caption'
+  variant?:
+    | 'primary'
+    | 'secondary'
+    | 'row'
+    | 'text'
+    | 'tile'
+    | 'emoji-tile'
+    | 'option'
+    | 'on-accent'
+    | 'caption'
 }>()
 </script>
 
@@ -96,7 +105,8 @@ defineProps<{
   background: var(--color-control);
 }
 
-.ui-button.tile {
+.ui-button.tile,
+.ui-button.emoji-tile {
   display: grid;
   place-items: center;
   height: var(--emote-tile-size);
@@ -105,6 +115,12 @@ defineProps<{
   overflow: hidden;
   border-color: transparent;
   font-size: var(--text-caption);
+}
+
+.ui-button.emoji-tile {
+  font-family: var(--font-ui);
+  font-size: var(--emote-thumbnail-height);
+  line-height: 1;
 }
 
 .ui-button.tile :deep(img) {

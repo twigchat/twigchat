@@ -4,7 +4,8 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { expect, test, vi } from 'vitest'
 import App from '../../App.vue'
 import type { AccountUpdate } from '../account/useTwitchAccount'
-import type { ChatUpdate } from '../chat/conversation'
+import type { ChatUpdate, SendOutcome } from '../chat/conversation'
+import { settleChat } from '../chat/settleChat.fixture'
 import type { ChannelProfile, JoinedChannel } from './useJoinedChannels'
 
 vi.mock('@tauri-apps/api/core', () => ({
@@ -24,6 +25,7 @@ function desktop(
   beforeProfileWrite?: Promise<void>,
 ) {
   let publish: ((update: ChatUpdate) => void) | undefined
+  let sendReceipt: ((result: SendOutcome) => void) | undefined
   let account!: Channel<AccountUpdate>
 
   vi.mocked(invoke)
@@ -31,6 +33,10 @@ function desktop(
     .mockImplementation(async (command, args) => {
       if (command === 'list_joined_channels') return [...saved]
       if (!args) return
+      if (command === 'send_chat_message')
+        return new Promise<SendOutcome>((resolve) => {
+          sendReceipt = resolve
+        })
 
       if (command === 'observe_account' && 'onChange' in args && args.onChange instanceof Channel) {
         account = args.onChange
@@ -100,11 +106,61 @@ function desktop(
   return {
     app: mount(App),
     deliver,
+    finishSend: (result: SendOutcome) => {
+      if (!sendReceipt) throw Error('No pending send')
+      sendReceipt(result)
+    },
     changeAccount: (status: AccountUpdate) => account.onmessage(status),
   }
 }
 
 type MountedApp = ReturnType<typeof desktop>['app']
+
+test('a rename preserves a pending receipt and newer draft while replacing the native reader', async () => {
+  let profile: ChannelProfile = pond
+  const { app, deliver, finishSend } = desktop(
+    [],
+    () => profile,
+    () => [profile],
+  )
+  try {
+    await flushPromises()
+    await chooseResult(app, 'Po', 'Pond')
+    const first = vi.mocked(invoke).mock.calls.find(([name]) => name === 'open_channel')![1] as {
+      selection: string
+    }
+    await draftField(app).fill('pending before rename')
+    await app.get('[aria-label="Send message"]').trigger('click')
+    await draftField(app).fill('newer draft')
+    profile = { ...pond, login: 'riverbank', displayName: 'Riverbank' }
+    await chooseResult(app, 'Ri', 'Riverbank')
+    expect(draftField(app).text).toBe('newer draft')
+    expect(invoke).not.toHaveBeenCalledWith('close_channel', { selection: first.selection })
+    finishSend({
+      kind: 'accepted',
+      id: 'confirmed',
+      senderId: '42',
+      senderName: 'Viewer',
+      text: 'pending before rename',
+    })
+    await flushPromises()
+    deliver({
+      kind: 'message',
+      id: 'confirmed',
+      senderId: '42',
+      senderName: 'Viewer',
+      text: 'pending before rename',
+      timestamp: '2026-12-11T12:00:00Z',
+    })
+    await settleChat()
+    expect(app.findAll('[data-message-id="confirmed"]')).toHaveLength(1)
+    expect(draftField(app).text).toBe('newer draft')
+    expect(app.get('main').attributes('aria-label')).toBe('#riverbank')
+    expect(invoke).toHaveBeenCalledWith('close_channel', { selection: first.selection })
+  } finally {
+    app.unmount()
+  }
+})
 
 async function chooseResult(app: MountedApp, prefix: string, name: string) {
   await app.get('button[aria-label="Search chats"]').trigger('click')
@@ -160,7 +216,7 @@ test('selecting a search result opens its broadcaster ID and a rename keeps its 
   })
   const { app, deliver } = desktop(
     [],
-    () => (profile === kept ? kept : 'unavailable'),
+    () => profile,
     () => [profile],
     pending,
   )
@@ -199,10 +255,25 @@ test('selecting a search result opens its broadcaster ID and a rename keeps its 
     expect(app.get('nav [aria-current="page"]').attributes('aria-description')).toBeUndefined()
     expect(
       vi.mocked(invoke).mock.calls.filter(([command]) => command === 'open_channel'),
-    ).toHaveLength(1)
+    ).toHaveLength(2)
     finishRefresh()
     await flushPromises()
     expect(app.get('main').attributes('aria-label')).toBe('#riverbank')
+    expect(invoke).toHaveBeenCalledWith(
+      'open_channel',
+      expect.objectContaining({ login: 'riverbank', broadcasterId: '51' }),
+    )
+    deliver({ kind: 'joined' })
+    deliver({
+      kind: 'message',
+      id: 'after-rename',
+      senderId: '8',
+      senderName: 'River',
+      text: 'After the rename',
+      timestamp: '2026-11-28T12:01:00Z',
+    })
+    await flushPromises()
+    expect(app.get('[data-message-id="after-rename"]').text()).toContain('After the rename')
     expect(draftField(app).text).toBe('for the same broadcaster')
     expect(app.findAll('nav [aria-label$=" chat"]')).toHaveLength(1)
     expect(app.get('nav [aria-label="Open riverbank chat"]').attributes('aria-current')).toBe(

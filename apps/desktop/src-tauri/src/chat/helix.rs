@@ -90,8 +90,10 @@ pub(crate) enum SendResult {
     Accepted { message_id: String },
     Duplicate { reason: String },
     Rejected { reason: String },
+    PermissionDenied { reason: String },
     Held { reason: String },
     Banned { reason: String },
+    Dropped,
     Unauthorized,
     Unknown,
 }
@@ -145,6 +147,7 @@ impl SendReceipt {
         };
         let reason = drop.message.filter(|message| !message.trim().is_empty());
         match drop.code.as_str() {
+            "msg_rejected" => SendResult::Dropped,
             "msg_duplicate" => SendResult::Duplicate {
                 reason: reason.unwrap_or_else(|| "Twitch declined this repeated message.".into()),
             },
@@ -263,7 +266,8 @@ impl Helix {
         let Ok(response) = request.send().await else {
             return SendResult::Unknown;
         };
-        let fallback = match response.status() {
+        let status = response.status();
+        let fallback = match status {
             StatusCode::OK => {
                 let Ok(body) = response.json::<ResponseData<SendReceipt>>().await else {
                     return SendResult::Unknown;
@@ -290,7 +294,11 @@ impl Helix {
             .map(|error| error.message)
             .filter(|message| !message.trim().is_empty())
             .unwrap_or_else(|| fallback.to_owned());
-        SendResult::Rejected { reason }
+        if status == StatusCode::FORBIDDEN {
+            SendResult::PermissionDenied { reason }
+        } else {
+            SendResult::Rejected { reason }
+        }
     }
 }
 

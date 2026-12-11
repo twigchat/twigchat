@@ -62,6 +62,10 @@ fn viewer_session(viewer_id: &str) -> Session {
 
 impl Desktop {
     fn launch(directory: &Path, server: &Server, socket: &Url) -> Self {
+        Self::launch_at(directory, server, socket, socket)
+    }
+
+    fn launch_at(directory: &Path, server: &Server, socket: &Url, guest: &Url) -> Self {
         let base = format!("{}/helix/", server.url()).parse().unwrap();
         let helix = Helix::for_test_server("client".into(), base);
         let chat = Chat {
@@ -78,7 +82,7 @@ impl Desktop {
             eventsub: socket::EventSub::for_test_server(helix.clone(), socket.clone()),
             helix,
             rooms: Arc::new(SignedInRooms::new(Workspace::new(directory.to_owned()))),
-            guests: Arc::new(GuestReaders::new(socket.as_str())),
+            guests: Arc::new(GuestReaders::new(guest.as_str())),
         };
         let accounts = Accounts::new(RememberedAccount::new(
             Twitch::for_test_server("client".into(), server.url().parse().unwrap()),

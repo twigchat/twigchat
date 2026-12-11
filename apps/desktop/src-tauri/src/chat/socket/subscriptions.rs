@@ -77,7 +77,9 @@ impl<'a> Subscriptions<'a> {
             // again on this session. Never put that topic in the required chat join.
             self.unconfirmed.retain(|id, receipt| {
                 !(receipt.topic == STREAM_ONLINE
-                    && wanted.get(id).is_some_and(|r| r.active())
+                    && wanted
+                        .get(id)
+                        .is_some_and(|r| r.active() && !r.streams_only)
                     && !self.routes.contains(id))
             });
             self.recover_receipts(&wanted).await;
@@ -265,7 +267,9 @@ impl<'a> Subscriptions<'a> {
         };
         self.routes.begin(broadcaster, member.clone());
         // The inbox belongs to the viewer and has one topic, even with no joined channels.
-        let topics: &[&str] = if broadcaster == whispers::TOPIC {
+        let topics: &[&str] = if member.streams_only {
+            &[STREAM_ONLINE]
+        } else if broadcaster == whispers::TOPIC {
             &[whispers::TOPIC]
         } else {
             &TOPICS
@@ -307,6 +311,12 @@ impl<'a> Subscriptions<'a> {
                             });
                             Backoff::after_failure(&mut self.retry, broadcaster);
                         }
+                        HelixError::Denied if member.streams_only => {
+                            member.finish(ChatUpdate::StreamWatch { active: false })
+                        }
+                        HelixError::MissingBroadcaster if member.streams_only => {
+                            member.finish(ChatUpdate::StreamWatch { active: false })
+                        }
                         HelixError::Denied => member.finish(ChatUpdate::Inaccessible),
                         HelixError::MissingBroadcaster => member.finish(ChatUpdate::NotFound),
                         HelixError::ConflictingSubscription
@@ -322,7 +332,9 @@ impl<'a> Subscriptions<'a> {
                         }
                         // Twitch can still list the old socket's subscription during recovery.
                         HelixError::ConflictingSubscription
-                            if member.has_joined() || broadcaster == whispers::TOPIC =>
+                            if member.has_joined()
+                                || member.streams_only
+                                || broadcaster == whispers::TOPIC =>
                         {
                             Backoff::after_failure(&mut self.retry, broadcaster)
                         }
@@ -349,7 +361,7 @@ impl<'a> Subscriptions<'a> {
         if ids.len() == topics.len() && member.active() {
             self.retry.remove(broadcaster);
             self.routes.enable(broadcaster)?;
-            if member.active() && broadcaster != whispers::TOPIC {
+            if member.active() && broadcaster != whispers::TOPIC && !member.streams_only {
                 self.watch_stream(broadcaster, &token).await?;
             }
             return Ok(());

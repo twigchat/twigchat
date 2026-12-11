@@ -60,7 +60,6 @@ async fn a_quiet_room_is_verified_only_by_its_own_roomstate() {
     let _ = GuestIrc::new(&endpoint)
         .listen(
             "pond",
-            false,
             |id| {
                 verified = Some(id);
                 std::future::ready(true)
@@ -94,7 +93,6 @@ async fn verified_room_maps_chat_and_moderation_to_the_shared_timeline() {
     let _ = GuestIrc::new(&endpoint)
         .listen(
             "pond",
-            false,
             |id| std::future::ready(id == "42"),
             |event| {
                 events.push(event);
@@ -191,7 +189,6 @@ async fn missing_or_invalid_identity_and_room_denial_stop_verification() {
         let result = GuestIrc::new(&endpoint)
             .listen(
                 "pond",
-                false,
                 |_| async { panic!("unverified room") },
                 |_| panic!("unverified traffic"),
             )
@@ -213,7 +210,6 @@ async fn a_timeout_distinguishes_a_silent_connection_from_an_unverified_join() {
             GuestIrc::new(&endpoint)
                 .listen(
                     "pond",
-                    false,
                     |_| async { panic!("unverified room") },
                     |_| panic!("unverified traffic"),
                 )
@@ -231,61 +227,80 @@ async fn a_timeout_distinguishes_a_silent_connection_from_an_unverified_join() {
     }
 }
 
-#[tokio::test(start_paused = true)]
-async fn guest_restores_space_connections_and_joins_without_delaying_a_new_room() {
-    // Keep the clock stationary while the loopback peer exchanges real frames.
-    let (_clock_guard, wait) = std::sync::mpsc::channel::<()>();
-    tokio::task::spawn_blocking(move || wait.recv_timeout(Duration::from_secs(6)));
+#[tokio::test]
+async fn rooms_and_duplicate_readers_share_one_socket_and_reference_count_their_joins() {
     let peer = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let irc = Arc::new(GuestIrc::new(&format!(
         "ws://{}",
         peer.local_addr().unwrap()
     )));
-    let start = |login: &'static str, restoring| {
+    let (publish, mut updates) = mpsc::unbounded_channel();
+    let start = |login: &'static str| {
         let irc = irc.clone();
+        let publish = publish.clone();
         tokio::spawn(async move {
-            irc.listen(login, restoring, |_| async { true }, |_| true)
-                .await
+            irc.listen(
+                login,
+                |_| async { true },
+                |event| publish.send((login, event)).is_ok(),
+            )
+            .await
         })
     };
-
-    let pond = start("pond", true);
+    let pond = start("pond");
     let mut first = connected_guest(&peer).await;
-    let fern = start("fern", true);
-    let cancelled = start("left", true);
-    let new_room = start("new", false);
-    let mut immediate = connected_guest(&peer).await;
-    immediate
-        .send(Message::text(":tmi.twitch.tv 001 guest :Welcome"))
-        .await
-        .unwrap();
-    assert_eq!(read_text(&mut immediate).await, "JOIN #new");
-    cancelled.abort();
-    cancelled.await.unwrap_err();
-    assert!(peer.accept().now_or_never().is_none());
-
-    tokio::time::advance(Duration::from_millis(500)).await;
-    let mut second = connected_guest(&peer).await;
-    // The two welcomed sockets can be ready together even with spaced connects.
     first
         .send(Message::text(":tmi.twitch.tv 001 guest :Welcome"))
         .await
         .unwrap();
     assert_eq!(read_text(&mut first).await, "JOIN #pond");
-    second
-        .send(Message::text(":tmi.twitch.tv 001 guest :Welcome"))
+    first
+        .send(Message::text(
+            "@room-id=42 :tmi.twitch.tv ROOMSTATE #pond\r\n",
+        ))
         .await
         .unwrap();
-    first.send(Message::text("PING :first")).await.unwrap();
-    assert_eq!(read_text(&mut first).await, "PONG :first");
-    assert!(second.next().now_or_never().is_none());
-
-    tokio::time::advance(Duration::from_millis(500)).await;
-    assert_eq!(read_text(&mut second).await, "JOIN #fern");
-    assert!(peer.accept().now_or_never().is_none());
-    for reader in [pond, fern, new_room] {
-        reader.abort();
+    let duplicate = start("pond");
+    let fern = start("fern");
+    let cancelled = start("left");
+    tokio::task::yield_now().await;
+    cancelled.abort();
+    cancelled.await.unwrap_err();
+    assert_eq!(read_text(&mut first).await, "JOIN #fern");
+    first
+        .send(Message::text(concat!(
+            "@room-id=55 :tmi.twitch.tv ROOMSTATE #fern\r\n",
+            "@id=p;room-id=42;user-id=6;tmi-sent-ts=1000 :creek!c@c PRIVMSG #pond :Pond\r\n",
+            "@id=f;room-id=55;user-id=6;tmi-sent-ts=1000 :creek!c@c PRIVMSG #fern :Fern\r\n",
+            "PING :processed\r\n"
+        )))
+        .await
+        .unwrap();
+    assert_eq!(read_text(&mut first).await, "PONG :processed");
+    let mut rooms = Vec::new();
+    for _ in 0..3 {
+        rooms.push(timeout(WAIT, updates.recv()).await.unwrap().unwrap().0);
     }
+    rooms.sort();
+    assert_eq!(rooms, ["fern", "pond", "pond"]);
+    assert!(peer.accept().now_or_never().is_none());
+    pond.abort();
+    pond.await.unwrap_err();
+    first
+        .send(Message::text("PING :one-left\r\n"))
+        .await
+        .unwrap();
+    assert_eq!(read_text(&mut first).await, "PONG :one-left");
+    duplicate.abort();
+    duplicate.await.unwrap_err();
+    assert_eq!(read_text(&mut first).await, "PART #pond");
+    first
+        .send(Message::text(
+            "@msg-id=no_permission :tmi.twitch.tv NOTICE #fern :Denied\r\n",
+        ))
+        .await
+        .unwrap();
+    assert_eq!(fern.await.unwrap(), Err(ReadError::Denied));
 }
 
 #[tokio::test]
@@ -295,7 +310,6 @@ async fn twitch_identifies_ol_web_without_viewer_credentials() {
     let _ = GuestIrc::new(TWITCH_IRC)
         .listen(
             "ol_web",
-            false,
             |id| {
                 room = Some(id);
                 std::future::ready(false)
@@ -305,4 +319,84 @@ async fn twitch_identifies_ol_web_without_viewer_credentials() {
         .await;
     let room = room.expect("Twitch should identify the selected public channel");
     assert!(!room.is_empty() && room.bytes().all(|byte| byte.is_ascii_digit()));
+}
+
+#[tokio::test]
+async fn a_denied_room_does_not_close_or_reconnect_its_neighbor() {
+    let peer = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let irc = Arc::new(GuestIrc::new(&format!(
+        "ws://{}",
+        peer.local_addr().unwrap()
+    )));
+    let (publish, mut updates) = mpsc::unbounded_channel();
+    let open = |login: &'static str| {
+        let irc = irc.clone();
+        let publish = publish.clone();
+        tokio::spawn(async move {
+            irc.listen(
+                login,
+                |_| async { true },
+                |event| publish.send(event).is_ok(),
+            )
+            .await
+        })
+    };
+    let pond = open("pond");
+    let fern = open("fern");
+    let mut socket = connected_guest(&peer).await;
+    socket
+        .send(Message::text(":tmi.twitch.tv 001 guest :Welcome\r\n"))
+        .await
+        .unwrap();
+    assert_eq!(read_text(&mut socket).await, "JOIN #fern");
+    assert_eq!(read_text(&mut socket).await, "JOIN #pond");
+    socket.send(Message::text(concat!(
+        "@room-id=55 :tmi.twitch.tv ROOMSTATE #fern\r\n",
+        "@msg-id=no_permission :tmi.twitch.tv NOTICE #pond :Denied\r\n",
+        "@id=neighbor;room-id=55;user-id=6;tmi-sent-ts=1000 :creek!c@c PRIVMSG #fern :Still live\r\n"
+    ))).await.unwrap();
+    assert_eq!(pond.await.unwrap(), Err(ReadError::Denied));
+    assert!(
+        matches!(timeout(WAIT, updates.recv()).await.unwrap().unwrap(), ChatUpdate::Message { id, .. } if id == "neighbor")
+    );
+    assert_eq!(read_text(&mut socket).await, "PART #pond");
+    assert!(peer.accept().now_or_never().is_none());
+    fern.abort();
+}
+
+#[tokio::test]
+async fn replacing_the_last_reader_in_one_turn_cannot_lose_the_new_join() {
+    let peer = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let irc = GuestIrc::new(&format!("ws://{}", peer.local_addr().unwrap()));
+    let mut first = Box::pin(irc.listen("pond", |_| async { true }, |_| true));
+    assert!(first.as_mut().now_or_never().is_none());
+    let mut socket = connected_guest(&peer).await;
+    socket
+        .send(Message::text(":tmi.twitch.tv 001 guest :Welcome\r\n"))
+        .await
+        .unwrap();
+    assert_eq!(read_text(&mut socket).await, "JOIN #pond");
+    socket
+        .send(Message::text(
+            "@room-id=42 :tmi.twitch.tv ROOMSTATE #pond\r\nPING :ready\r\n",
+        ))
+        .await
+        .unwrap();
+    assert_eq!(read_text(&mut socket).await, "PONG :ready");
+    assert!(first.as_mut().now_or_never().is_none());
+    drop(first);
+    // Both Close and Open reach the actor before it gets another poll.
+    let mut next = Box::pin(irc.listen("fern", |_| async { true }, |_| false));
+    assert!(next.as_mut().now_or_never().is_none());
+    assert_eq!(read_text(&mut socket).await, "PART #pond");
+    assert_eq!(read_text(&mut socket).await, "JOIN #fern");
+    socket
+        .send(Message::text(concat!(
+            "@room-id=55 :tmi.twitch.tv ROOMSTATE #fern\r\n",
+            "@id=next;room-id=55;user-id=6;tmi-sent-ts=1000 :creek!c@c PRIVMSG #fern :New room\r\n"
+        )))
+        .await
+        .unwrap();
+    assert_eq!(timeout(WAIT, next).await.unwrap(), Ok(()));
+    assert!(peer.accept().now_or_never().is_none());
 }

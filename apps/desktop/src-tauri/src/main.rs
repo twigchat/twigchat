@@ -75,6 +75,7 @@ fn desktop_commands<R: Runtime>(builder: Builder<R>) -> Builder<R> {
         chat::open_guest_channel,
         chat::close_channel,
         chat::send_chat_message,
+        chat::retry_chat_sending,
         chat::whispers::observe_whispers,
         chat::whispers::resolve_whisper_recipient,
         chat::whispers::send_whisper,

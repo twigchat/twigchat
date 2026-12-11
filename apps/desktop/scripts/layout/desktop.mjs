@@ -378,12 +378,18 @@ mockIPC(async (command, args) => {
 
       return
     }
+    case 'retry_chat_sending':
+      for (const [login, feed] of feeds) {
+        if (feed.selection === args.selection) publish(login, { kind: 'sending-ready' })
+      }
+      return
     case 'send_chat_message': {
       const [login, feed] = [...feeds].find(([, feed]) => feed.selection === args.selection)
       const viewer = savedViewers.get(feed.viewerId)
       const send = { login, text: args.text }
       if (args.replyParentMessageId) send.replyParentMessageId = args.replyParentMessageId
       window.chatReplay.sends.push(send)
+      if (window.sendReplay) return window.sendReplay(args)
       if (window.rankingReplay) return window.rankingReplay.send(args)
 
       return {
@@ -397,6 +403,7 @@ mockIPC(async (command, args) => {
     case 'send_kick_chat_message': {
       const viewer = kickAccounts.selected
       if (!viewer || viewer.id !== args.viewerId) throw new Error('Sign in to send')
+      if (window.sendReplay) return window.sendReplay(args)
       return {
         kind: 'accepted',
         id: 'kick-sent',

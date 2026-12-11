@@ -78,7 +78,7 @@ test.each(['receipt', 'echo'])(
       await settleChat()
       expect(app.get('[data-message-id="from-web"] p img').attributes('src')).toBe('/channel')
       expect(app.get('[data-message-id="from-twigchat"] p img').attributes('src')).toBe('/personal')
-      expect(draftField(app).text).toBe('Alias')
+      expect(draftField(app).text).toBe('')
     } finally {
       app.unmount()
     }
@@ -155,7 +155,7 @@ test.each(['receipt', 'echo'])(
   },
 )
 
-test('Twitch rejecting a long draft leaves the complete text available for editing', async () => {
+test('Twitch rejecting a long draft leaves the composer empty after submitting its complete text', async () => {
   const { app, open, receipts, sends } = openDesktop()
   const text = '🐸'.repeat(501)
   try {
@@ -167,7 +167,7 @@ test('Twitch rejecting a long draft leaves the complete text available for editi
     expect(sends()[0][1]).toMatchObject({ text })
     receipts[0]({ kind: 'rejected', reason: 'Too long for Twitch' })
     await flushPromises()
-    expect(draftField(app).text).toBe(text)
+    expect(draftField(app).text).toBe('')
     expect(app.get('.toast').text()).toContain('Too long for Twitch')
   } finally {
     app.unmount()
@@ -178,42 +178,39 @@ test.each([
   { kind: 'rejected', reason: 'Only followers may send here.' },
   { kind: 'held', reason: 'Your message is being reviewed.' },
   { kind: 'unknown' },
-] as const)(
-  'a $kind send keeps the draft in its own channel across a reconnect',
-  async (outcome) => {
-    const { app, open, feed, selections, receipts, sends } = openDesktop()
-    const notice = () =>
-      app
-        .findAll('.toast')
-        .map((toast) => toast.text())
-        .join('')
+] as const)('a $kind send leaves its composer empty across a reconnect', async (outcome) => {
+  const { app, open, feed, selections, receipts, sends } = openDesktop()
+  const notice = () =>
+    app
+      .findAll('.toast')
+      .map((toast) => toast.text())
+      .join('')
 
-    try {
-      await flushPromises()
-      await open('pond')
-      await draftField(app).fill('good evening')
-      await app.get('[aria-label="Send message"]').trigger('click')
-      await open('fern')
-      await draftField(app).fill('fern draft')
-      receipts[0](outcome)
-      await flushPromises()
+  try {
+    await flushPromises()
+    await open('pond')
+    await draftField(app).fill('good evening')
+    await app.get('[aria-label="Send message"]').trigger('click')
+    await open('fern')
+    await draftField(app).fill('fern draft')
+    receipts[0](outcome)
+    await flushPromises()
 
-      expect(draftField(app).text).toBe('fern draft')
-      if ('reason' in outcome) expect(notice()).not.toContain(outcome.reason)
+    expect(draftField(app).text).toBe('fern draft')
+    if ('reason' in outcome) expect(notice()).not.toContain(outcome.reason)
 
-      feed('pond')({ kind: 'joined' })
-      await open('pond')
-      expect(draftField(app).text).toBe('good evening')
-      if ('reason' in outcome) expect(notice()).toContain(outcome.reason)
-      expect(app.findAll('[data-message-id]')).toHaveLength(0)
-      expect(sends()).toEqual([
-        ['send_chat_message', { selection: selections.get('pond'), text: 'good evening' }],
-      ])
-    } finally {
-      app.unmount()
-    }
-  },
-)
+    feed('pond')({ kind: 'joined' })
+    await open('pond')
+    expect(draftField(app).text).toBe('')
+    if ('reason' in outcome) expect(notice()).toContain(outcome.reason)
+    expect(app.findAll('[data-message-id]')).toHaveLength(0)
+    expect(sends()).toEqual([
+      ['send_chat_message', { selection: selections.get('pond'), text: 'good evening' }],
+    ])
+  } finally {
+    app.unmount()
+  }
+})
 
 test.each(['Leave and rejoin', 'sign out and sign back in', 'retry the reader'])(
   'after %s, retired events and send completion leave a newer pending send untouched',

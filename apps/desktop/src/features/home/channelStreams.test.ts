@@ -75,6 +75,28 @@ function desktop(
 
 afterEach(() => vi.useRealTimers())
 
+test('a sending ban preserves an independent offline stream watch', async () => {
+  const { app, batches, deliver } = desktop(
+    () => ({ kind: 'ready', streams: [] }),
+    [],
+    [{ ...pond, keepConnection: true }],
+  )
+  try {
+    await flushPromises()
+    await app.get('nav [aria-label="Open pond chat"]').trigger('click')
+    deliver('pond', { kind: 'joined' })
+    deliver('pond', { kind: 'stream-watch', active: true })
+    await flushPromises()
+    const before = batches().length
+    deliver('pond', { kind: 'banned' })
+    deliver('pond', { kind: 'read-only', reason: 'banned' })
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(batches()).toHaveLength(before)
+  } finally {
+    app.unmount()
+  }
+})
+
 test('a saved channel can notify on Home after its offline chat disconnects', async () => {
   const streams: { id: string; streamId: string; title: string }[] = []
   const { app, deliver } = desktop(() => ({ kind: 'ready', streams }))

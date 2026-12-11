@@ -78,6 +78,8 @@ type Access =
 
 export type ChatUpdate =
   | { kind: Access }
+  | { kind: 'sending-ready' }
+  | { kind: 'read-only'; reason: 'banned' | 'restricted' }
   | ({ kind: 'message' } & TwitchMessage)
   | { kind: 'message-highlight'; id: string; highlight: MessageHighlight }
   | ({ kind: 'notice' } & ChatNotice)
@@ -94,8 +96,8 @@ export type ChatUpdate =
 export type SendOutcome =
   | ({ kind: 'accepted' } & Omit<TwitchMessage, 'timestamp'>)
   | { kind: 'delivered-after-close'; id: string }
-  | { kind: 'rejected' | 'held' | 'banned' | 'cooldown'; reason: string }
-  | { kind: 'unknown' }
+  | { kind: 'rejected' | 'held' | 'banned' | 'cooldown' | 'permission-denied'; reason: string }
+  | { kind: 'dropped' | 'unknown' }
 
 export type SendMode = 'once' | 'keep-draft' | 'repeat'
 type Sender = (
@@ -122,7 +124,13 @@ export function createConversation(
   const status = ref<Access | 'joining'>('joining')
   const initialHistory = ref<'loading' | 'artwork' | 'done'>()
   const sender = ref(initialSender)
-  const readOnly = computed(() => !sender.value)
+  const sendingRestriction = ref<'banned' | 'restricted'>()
+  let sendingOwner: string | undefined
+  const retrySendingRequest = shallowRef<() => Promise<void>>()
+  const retryingSending = ref(false)
+  const banned = computed(() => status.value === 'banned' || sendingRestriction.value === 'banned')
+  const restricted = computed(() => banned.value || !!sendingRestriction.value)
+  const readOnly = computed(() => !sender.value || !!sendingRestriction.value)
   const draftParts = shallowRef<readonly DraftPart[]>([])
   const sentDrafts: string[] = []
   let sentDraftIndex: number | undefined
@@ -130,8 +138,9 @@ export function createConversation(
   const draftCaret = ref<number>()
   const replyParent = shallowRef<ReplyParent>()
   const draft = computed(() => draftText(draftParts.value))
-  const pending = shallowRef<{ restoreDraft: () => void }>()
+  const pending = shallowRef<symbol>()
   const notice = ref('')
+  let restrictionFeedback: string | undefined
   const canSend = computed(
     () => !readOnly.value && status.value === 'joined' && !pending.value && !!draft.value.trim(),
   )
@@ -177,7 +186,7 @@ export function createConversation(
   }
 
   function updateDraft(parts: readonly DraftPart[]) {
-    if (status.value === 'banned') return
+    if (restricted.value) return
 
     sentDraftIndex = undefined
     unsentDraft = []
@@ -186,7 +195,7 @@ export function createConversation(
   }
 
   function recallDraft(step: -1 | 1, atFirstLine: boolean) {
-    if (status.value === 'banned') return false
+    if (restricted.value) return false
 
     const index = sentDraftIndex ?? sentDrafts.length
     const next = index + step
@@ -216,8 +225,16 @@ export function createConversation(
     )
   }
 
+  function discardDraft() {
+    sentDraftIndex = undefined
+    unsentDraft = []
+    revision++
+    draftParts.value = []
+    draftCaret.value = undefined
+  }
+
   function setReply(parent?: ReplyParent) {
-    if ((parent && status.value === 'banned') || replyParent.value?.id === parent?.id) return
+    if ((parent && restricted.value) || replyParent.value?.id === parent?.id) return
 
     revision++
     const source = parent && history.messageById(parent.id)?.replyParent
@@ -287,6 +304,7 @@ export function createConversation(
     if (!send || !canSend.value) return
 
     const submitted = { text: draft.value, replyParent: replyParent.value, revision }
+    // The result controls whether an active hold continues, not delivery success.
     return async (mode: SendMode) => {
       if (sender.value !== send || revision !== submitted.revision || !canSend.value) return false
 
@@ -307,31 +325,15 @@ export function createConversation(
         ({ name, match }) => [name, sentDraftArtwork(match)] as const,
       ),
     )
-    const previousDraft =
-      mode === 'once'
-        ? { parts: draftParts.value, caret: draftCaret.value ?? submitted.text.length }
-        : undefined
-    if (previousDraft) editDraft('')
-    const clearedDraft = draftParts.value
-    const attempt = {
-      restoreDraft() {
-        if (!previousDraft || draftParts.value !== clearedDraft) return
-
-        revision++
-        draftParts.value = previousDraft.parts
-        draftCaret.value = previousDraft.caret
-      },
-    }
+    if (mode === 'once') editDraft('')
+    const attempt = Symbol('send')
     pending.value = attempt
-    let delivered = false
     const personal = personalSevenTv.value?.forSend(submitted.text)
     const sentSnapshot = snapshot()
     history.beginSend()
 
     try {
       const result = await send(submitted.text, submitted.replyParent?.id, mode)
-      delivered = result.kind === 'accepted' || result.kind === 'delivered-after-close'
-
       if (result.kind === 'accepted' && submittedArtwork.size)
         history.rememberSentArtwork(result.id, {
           viewerId: result.senderId,
@@ -344,7 +346,13 @@ export function createConversation(
 
       if (result.kind === 'banned') {
         receive({ kind: 'banned' })
-        if (status.value === 'banned') notice.value = result.reason
+        if (banned.value)
+          showRestrictionNotice(
+            result.reason +
+              (sendingRestriction.value && status.value === 'joined'
+                ? ' You can still read chat.'
+                : ''),
+          )
 
         return false
       }
@@ -352,6 +360,8 @@ export function createConversation(
       if (status.value !== 'joined' && status.value !== 'joining') return false
 
       notice.value = 'reason' in result ? result.reason : ''
+
+      if (result.kind === 'permission-denied') return false
 
       if (result.kind === 'accepted') {
         if (sentDrafts.at(-1) !== submitted.text) sentDrafts.push(submitted.text)
@@ -371,22 +381,39 @@ export function createConversation(
 
         return true
       }
-
-      return result.kind === 'cooldown'
     } catch {
-      // The request may already have reached Twitch. Only a new click can retry it.
+      // A held gesture schedules the next attempt, even if this delivery is unknown.
       if (pending.value === attempt) notice.value = ''
     } finally {
       if (pending.value === attempt) {
-        if (!delivered) attempt.restoreDraft()
         endSend()
       }
     }
 
-    return false
+    return true
   }
 
   function receive(update: ChatUpdate, fromViewer = false) {
+    if (update.kind === 'sending-ready') {
+      if (status.value === 'joined' && sender.value) clearSendingRestriction()
+      return
+    }
+    if (update.kind === 'read-only') {
+      if (!['joining', 'joined', 'banned', 'inaccessible'].includes(status.value)) return
+      status.value = 'joined'
+      sendingRestriction.value = update.reason
+      showRestrictionNotice(
+        update.reason === 'banned'
+          ? "You're banned from sending in this channel. You can still read chat."
+          : "Twitch hasn't granted this account chat access. You can still read chat.",
+      )
+      return
+    }
+    if (update.kind === 'banned' && sendingRestriction.value && status.value === 'joined') {
+      sendingRestriction.value = 'banned'
+      showRestrictionNotice("You're banned from sending in this channel. You can still read chat.")
+      return
+    }
     if (status.value !== 'joined' && status.value !== 'joining') return
     if (
       readOnly.value &&
@@ -407,21 +434,68 @@ export function createConversation(
 
       if (rowsCleared && readingPosition.anchor) readingPosition.rowsCleared = true
     } else {
+      // Only a newly verified reader's unrestricted snapshot clears a retained
+      // restriction. A late Joined on the current reader must not unlock it.
+      if (update.kind === 'joined' && status.value === 'joining') clearSendingRestriction()
       status.value = update.kind
+      if (update.kind === 'banned') sendingRestriction.value = 'banned'
 
       if (update.kind === 'inaccessible') notice.value = "This channel's chat is inaccessible."
       else if (update.kind !== 'joined') notice.value = ''
     }
   }
 
-  function connect(nextSender?: Sender) {
+  function showRestrictionNotice(text: string) {
+    restrictionFeedback = text
+    notice.value = text
+  }
+
+  function clearSendingRestriction() {
+    sendingRestriction.value = undefined
+    if (notice.value === restrictionFeedback) notice.value = ''
+    restrictionFeedback = undefined
+  }
+
+  function connect(
+    nextSender?: Sender,
+    permission?: { owner: string; retry?: () => Promise<void> },
+  ) {
     sender.value = nextSender
+    if (sendingOwner !== permission?.owner) {
+      clearSendingRestriction()
+      retryingSending.value = false
+    }
+    sendingOwner = permission?.owner
+    if (retrySendingRequest.value !== permission?.retry) retryingSending.value = false
+    retrySendingRequest.value = permission?.retry
     status.value = 'joining'
+  }
+
+  async function retrySending() {
+    if (
+      !retrySendingRequest.value ||
+      !restricted.value ||
+      status.value !== 'joined' ||
+      pending.value ||
+      retryingSending.value
+    )
+      return
+    retryingSending.value = true
+    const request = retrySendingRequest.value
+    const owner = sendingOwner
+    try {
+      await request()
+    } catch {
+      if (sendingOwner === owner && retrySendingRequest.value === request)
+        showRestrictionNotice("Couldn't retry sending. Wait for chat to reconnect and try again.")
+    } finally {
+      if (sendingOwner === owner && retrySendingRequest.value === request)
+        retryingSending.value = false
+    }
   }
 
   function disconnect(resting = false) {
     if (!resting) {
-      pending.value?.restoreDraft()
       endSend()
       notice.value = ''
     }
@@ -494,9 +568,20 @@ export function createConversation(
     canSend,
     sending: computed(() => !!pending.value),
     readOnly,
+    restricted,
+    retrySending,
+    sendingRetryAvailable: computed(
+      () =>
+        !!retrySendingRequest.value &&
+        restricted.value &&
+        status.value === 'joined' &&
+        !pending.value &&
+        !retryingSending.value,
+    ),
     connect,
     disconnect,
     editDraft,
+    discardDraft,
     prepareSend,
     receive,
   })

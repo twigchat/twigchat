@@ -1,0 +1,49 @@
+name: Publish changed apps
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      desktop: ${{ steps.apps.outputs.desktop }}
+      page: ${{ steps.apps.outputs.page }}
+      worker: ${{ steps.apps.outputs.worker }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
+      - run: node --test scripts/app-changes.test.mjs
+      - run: node scripts/app-changes.mjs
+        id: apps
+
+  desktop:
+    needs: changes
+    if: needs.changes.outputs.desktop == 'true'
+    uses: ./.github/workflows/release.yml
+    permissions:
+      contents: write
+    secrets: inherit
+
+  page:
+    needs: changes
+    if: needs.changes.outputs.page == 'true'
+    uses: ./.github/workflows/page.yml
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+
+  worker:
+    needs: changes
+    if: needs.changes.outputs.worker == 'true'
+    uses: ./.github/workflows/kick-auth.yml
+    secrets: inherit

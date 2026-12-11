@@ -46,11 +46,11 @@ The release alias keeps the page current without editing a version number. The a
 
 This monorepo lives at [twigchat/twigchat](https://github.com/twigchat/twigchat). Its website is published at [twigchat.github.io/twigchat](https://twigchat.github.io/twigchat/). Resource URLs are relative so the page works under the project path.
 
-The [Pages workflow](../../.github/workflows/page.yml) is manual-only (`workflow_dispatch`). It uses Node directly, checks the artifact, and uploads only `apps/page/dist`. The desktop app, services, tests and releases share the same repository.
+The [push dispatcher](../../.github/workflows/publish.yml) selects the [Pages workflow](../../.github/workflows/page.yml) when the complete pushed Git diff changes `apps/page`, the Node pin or the Pages workflow on `main`. The Pages workflow also supports manual retries (`workflow_dispatch`) from `main`. It uses Node directly, checks the artifact, and uploads only `apps/page/dist`. Desktop and Worker changes do not redeploy the page. Pull requests run page lint and artifact tests when page inputs change.
 
 Complete the [public source checks](../../docs/public-release.md) before publishing the initial source. To publish the website:
 
 1. In the repository's Settings, Pages, select **GitHub Actions** as the build and deployment source.
-2. Run **Twigchat landing page** from the Actions tab. Its `github-pages` environment reports the resulting URL.
+2. Push page changes to `main`, or run **Twigchat landing page** from the Actions tab with `main` selected. Its `github-pages` environment reports the resulting URL.
 
 The Windows installer link becomes available when the first app release is published. The website keeps using the latest release through its stable installer URL.
