@@ -3,6 +3,9 @@
   color-scheme: dark;
   --color-canvas: #171717;
   --color-panel: #202020;
+  --color-control: var(--color-panel);
+  --color-control-hover: #303030;
+  --color-border: #707070;
   --color-text: #fff;
   --color-text-muted: #ababab;
   --color-divider: #383838;

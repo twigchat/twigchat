@@ -111,14 +111,15 @@ dd {
 
 .download-row {
   position: relative;
-  display: grid;
-  grid-template-columns: max-content minmax(0, 1fr);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
 }
 
 .download-pointer {
-  /* Position against the button's grid cell, including when a status follows it. */
+  /* Keep the pointer beside the first action when the buttons wrap. */
   position: absolute;
-  grid-area: 1 / 1 / 2 / 2;
   top: -0.125rem;
   right: calc(100% + 0.375rem);
   display: none;
@@ -144,7 +145,8 @@ dd {
   }
 }
 
-.download-button {
+.download-button,
+.github-button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -153,10 +155,25 @@ dd {
   padding: 0.25rem 0.75rem;
   border: 1px solid transparent;
   border-radius: var(--radius-control);
-  background: var(--color-accent);
-  color: var(--color-on-accent);
   font: 500 0.875rem / 1.3 var(--font-ui);
   text-decoration: none;
+}
+
+.download-button {
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+}
+
+.github-button {
+  border-color: var(--color-border);
+  background: var(--color-control);
+  color: var(--color-text);
+}
+
+.github-button svg {
+  width: 1rem;
+  height: 1rem;
+  fill: currentColor;
 }
 
 .download-button svg {
@@ -171,11 +188,17 @@ dd {
   background: var(--color-accent-hover);
 }
 
-.download-button[href]:active {
+.github-button:hover {
+  background: var(--color-control-hover);
+}
+
+.download-button[href]:active,
+.github-button:active {
   filter: brightness(var(--control-pressed-brightness));
 }
 
-.download-button:focus-visible {
+.download-button:focus-visible,
+.github-button:focus-visible {
   outline: 2px solid var(--color-accent);
   outline-offset: 3px;
 }
@@ -185,10 +208,9 @@ dd {
 }
 
 .download-row > .download-status {
-  grid-column: 1 / -1;
-  grid-row: 2;
-  margin-top: 0.5rem;
-  margin-bottom: 0;
+  order: 1;
+  flex-basis: 100%;
+  margin: 0;
   font-size: 0.875rem;
 }
 

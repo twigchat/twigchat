@@ -122,7 +122,7 @@ Favor human-readable modules with concrete responsibilities. Chat history and sc
 | --- | --- |
 | Desktop | Node 24 for tooling, Tauri for the desktop shell, Vue 3 and TypeScript for the UI. The repository's Node pin is in [.nvmrc](.nvmrc). |
 | Tooling | Oxlint is the desktop linter and Oxfmt formats TypeScript and Vue. Reviewers check layout conventions these tools leave to the author. Verify type-checking coverage for both TypeScript and Vue. Prefer the [VoidZero toolchain](https://voidzero.dev/) where it fits. |
-| Workspace | Prefer Turborepo, with Nx as a fallback if needed. Plan for a GitHub Pages site in the repo, potentially in `apps/page`. |
+| Workspace | Prefer Turborepo, with Nx as a fallback if needed. The GitHub Pages site in `apps/page` places **View on GitHub** beside **Download for Windows** below the introduction. |
 | Pull requests | Every pull request should pass tests, type checks, and lint in CI. |
 | Releases | Windows x64 only. Pull requests run the desktop checks. Each push to `main` runs those checks and publishes a signed updater installer to GitHub Releases. Start at 1.0.0, then choose the next semantic version from the commits. `develop` is the integration branch. The app checks and downloads updates automatically, then offers Restart to update. [Release workflow](docs/releases.md) |
 
