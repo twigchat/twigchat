@@ -6,13 +6,3 @@ export const commitRules = {
     { release: 'patch' },
   ],
 }
-
-export default {
-  branches: ['main'],
-  tagFormat: 'v${version}',
-  plugins: [
-    ['@semantic-release/commit-analyzer', commitRules],
-    ['@semantic-release/release-notes-generator', { preset: 'conventionalcommits' }],
-    './scripts/windows-release.mjs',
-  ],
-}

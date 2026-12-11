@@ -8,13 +8,14 @@
     "page": "pnpm --filter @twigchat/page dev",
     "build:page": "pnpm --filter @twigchat/page build",
     "build": "turbo run build",
-    "lint": "node scripts/check-punctuation.mjs && oxlint --deny-warnings scripts release.config.mjs && oxfmt --config apps/desktop/.oxfmtrc.json --check scripts release.config.mjs && turbo run lint",
+    "lint": "pnpm lint:root && turbo run lint",
+    "lint:root": "node scripts/check-punctuation.mjs && oxlint --deny-warnings scripts release.config.mjs && oxfmt --config apps/desktop/.oxfmtrc.json --check scripts release.config.mjs",
     "lint:fix": "oxlint --fix --deny-warnings scripts release.config.mjs && oxfmt --config apps/desktop/.oxfmtrc.json --write scripts release.config.mjs && pnpm --filter @twigchat/desktop lint:fix && node scripts/check-punctuation.mjs",
     "type-check": "turbo run type-check",
     "test": "pnpm test:release && turbo run test && cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml",
     "build:windows": "pnpm --filter @twigchat/desktop build:windows",
     "install:windows": "powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File apps/desktop/scripts/windows/install.ps1",
-    "test:release": "node --test scripts/windows-release.test.mjs"
+    "test:release": "node --test scripts/app-changes.test.mjs scripts/windows-release.test.mjs scripts/publish-windows.test.mjs"
   },
   "devDependencies": {
     "conventional-changelog-conventionalcommits": "9.3.1",

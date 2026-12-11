@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process'
 import { readFileSync, writeFileSync, existsSync, copyFileSync } from 'node:fs'
 import { resolve, join } from 'node:path'
+import { requireOnMain } from './release-state.mjs'
 
 export function releaseFiles(root, version) {
   if (!/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(version))
@@ -56,40 +57,6 @@ export function verifyConditions(_config, context) {
   if (!process.env.GH_TOKEN && !process.env.GITHUB_TOKEN)
     throw new Error('The release job needs its GitHub token.')
   if (!process.env.GITHUB_REPOSITORY) throw new Error('The GitHub repository is missing.')
-  let tag
-  try {
-    tag = command(
-      'git',
-      ['describe', '--tags', '--exact-match', '--match', 'v[1-9]*', 'HEAD'],
-      context.cwd,
-    ).trim()
-  } catch {
-    return
-  }
-  if (!/^v\d+\.\d+\.\d+$/.test(tag)) return
-  let existing
-  try {
-    existing = JSON.parse(
-      command(
-        'gh',
-        ['release', 'view', tag, '--repo', process.env.GITHUB_REPOSITORY, '--json', 'isDraft,body'],
-        context.cwd,
-      ),
-    )
-  } catch (error) {
-    if (!/not found|HTTP 404/i.test(String(error.stderr))) throw error
-  }
-  if (existing && !existing.isDraft) return
-  const retry = {
-    ...context,
-    nextRelease: {
-      version: tag.slice(1),
-      gitTag: tag,
-      notes: existing?.body ?? `Windows release ${tag}`,
-    },
-  }
-  prepare(_config, retry)
-  publish(_config, retry)
 }
 
 export function prepare(_config, { cwd, nextRelease }) {
@@ -118,22 +85,30 @@ export function prepare(_config, { cwd, nextRelease }) {
   writeFileSync(join(files.bundle, 'release-notes.md'), nextRelease.notes ?? '')
 }
 
-export function publish(_config, { cwd, nextRelease }) {
+export function publish(
+  _config,
+  { cwd, nextRelease },
+  {
+    run = command,
+    repository = process.env.GITHUB_REPOSITORY,
+    verifySource = () => requireOnMain(cwd, nextRelease.gitHead),
+  } = {},
+) {
   const root = resolve(cwd)
   const files = releaseFiles(root, nextRelease.version)
-  const repo = process.env.GITHUB_REPOSITORY
+  const repo = repository
   const args = ['--repo', repo]
   let draft
   try {
     draft = JSON.parse(
-      command('gh', ['release', 'view', nextRelease.gitTag, '--json', 'isDraft', ...args], root),
+      run('gh', ['release', 'view', nextRelease.gitTag, '--json', 'isDraft', ...args], root),
     )
   } catch (error) {
     if (!/not found|HTTP 404/i.test(String(error.stderr))) throw error
   }
   if (draft && !draft.isDraft) throw new Error('This version is already published.')
   if (!draft) {
-    command(
+    run(
       'gh',
       [
         'release',
@@ -150,7 +125,7 @@ export function publish(_config, { cwd, nextRelease }) {
       root,
     )
   }
-  command(
+  run(
     'gh',
     [
       'release',
@@ -165,7 +140,8 @@ export function publish(_config, { cwd, nextRelease }) {
     ],
     root,
   )
-  command('gh', ['release', 'edit', nextRelease.gitTag, '--draft=false', '--latest', ...args], root)
+  verifySource()
+  run('gh', ['release', 'edit', nextRelease.gitTag, '--draft=false', '--latest', ...args], root)
   return {
     name: nextRelease.gitTag,
     url: `https://github.com/${repo}/releases/tag/${nextRelease.gitTag}`,

@@ -1,42 +1,82 @@
 name: Release Windows app
 
 on:
-  push:
-    branches: [main]
+  workflow_call:
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: windows-release
+  group: windows-release-${{ github.ref }}
+  queue: max
   cancel-in-progress: false
 
 jobs:
-  checks:
-    uses: ./.github/workflows/checks.yml
-
-  release:
-    needs: checks
-    runs-on: windows-latest
-    permissions:
-      contents: write
+  plan:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    outputs:
+      revision: ${{ steps.plan.outputs.revision }}
+      recovery_tag: ${{ steps.plan.outputs.recovery_tag }}
+      delivery_revision: ${{ steps.plan.outputs.delivery_revision }}
+      skip: ${{ steps.plan.outputs.skip }}
     steps:
       - uses: actions/checkout@v6
         with:
           fetch-depth: 0
-      - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v6
         with:
           node-version-file: .nvmrc
+      - run: node scripts/release-state.mjs
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  checks:
+    needs: plan
+    if: needs.plan.outputs.skip != 'true'
+    uses: ./.github/workflows/checks.yml
+    with:
+      revision: ${{ needs.plan.outputs.revision }}
+
+  release:
+    if: github.ref == 'refs/heads/main'
+    needs: [plan, checks]
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      # Keep current delivery tooling separate from the verified application source.
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          ref: ${{ needs.plan.outputs.delivery_revision }}
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          ref: ${{ needs.plan.outputs.revision }}
+          path: .release-source
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .release-source/.nvmrc
           cache: pnpm
+          cache-dependency-path: |
+            pnpm-lock.yaml
+            .release-source/pnpm-lock.yaml
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: apps/desktop/src-tauri
+          workspaces: .release-source/apps/desktop/src-tauri
+      - run: pnpm install --frozen-lockfile --filter twigchat
       - run: pnpm install --frozen-lockfile
+        working-directory: .release-source
       - name: Version, build and publish the Windows update
-        run: pnpm exec semantic-release
+        run: node ../scripts/publish-windows.mjs
+        working-directory: .release-source
         env:
+          TWIGCHAT_RELEASE_REVISION: ${{ needs.plan.outputs.revision }}
+          TWIGCHAT_RECOVERY_TAG: ${{ needs.plan.outputs.recovery_tag }}
           GH_TOKEN: ${{ github.token }}
           GITHUB_TOKEN: ${{ github.token }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
