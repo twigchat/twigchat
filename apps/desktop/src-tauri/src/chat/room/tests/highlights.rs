@@ -58,7 +58,7 @@ async fn the_public_reader_keeps_first_message_color_and_precise_moderation_with
     let moderation = chat.next_update().await;
     assert_eq!(
         moderation["update"]["notice"]["text"],
-        "creek has been timed out for 60s."
+        "creek has been timed out for 1m."
     );
     assert_eq!(moderation["update"]["notice"]["exact"], true);
     chat.room.close();

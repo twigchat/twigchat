@@ -248,7 +248,8 @@ impl<'a> Line<'a> {
                                 .and_then(|value| value.parse::<u64>().ok())
                             {
                                 Some(seconds) => {
-                                    format!("{name} has been timed out for {seconds}s.")
+                                    let duration = timeout_duration(seconds);
+                                    format!("{name} has been timed out for {duration}.")
                                 }
                                 None => format!("{name} has been banned."),
                             },
@@ -323,6 +324,21 @@ impl<'a> Line<'a> {
     }
 }
 
+fn timeout_duration(mut seconds: u64) -> String {
+    let mut parts = Vec::new();
+    for (unit, suffix) in [(86400, "d"), (3600, "h"), (60, "m"), (1, "s")] {
+        let value = seconds / unit;
+        seconds %= unit;
+        if value > 0 {
+            parts.push(format!("{value}{suffix}"));
+        }
+    }
+    if parts.is_empty() {
+        return "0s".into();
+    }
+    parts.join(" ")
+}
+
 fn unescape_tag(value: &str) -> String {
     let mut text = String::with_capacity(value.len());
     let mut characters = value.chars();
@@ -371,11 +387,11 @@ mod tests {
             Some(ChatUpdate::Message { notice: Some(notice), text, .. })
                 if notice == "Creek watched 90 consecutive streams!" && text == "Hello all"
         ));
-        let timeout = Line::parse("@room-id=42;target-user-id=8;ban-duration=10;tmi-sent-ts=2000 :tmi.twitch.tv CLEARCHAT #pond :creek").unwrap();
+        let timeout = Line::parse("@room-id=42;target-user-id=8;ban-duration=111661;tmi-sent-ts=2000 :tmi.twitch.tv CLEARCHAT #pond :creek").unwrap();
         assert!(matches!(
             timeout.chat_update("42"),
             Some(ChatUpdate::ClearSender { notice: Some(ModerationNotice { text, exact: true, name, login, .. }), .. })
-                if text == "creek has been timed out for 10s."
+                if text == "creek has been timed out for 1d 7h 1m 1s."
                     && name == "creek"
                     && login.as_deref() == Some("creek")
         ));
@@ -426,9 +442,10 @@ mod tests {
                 raw.replace("room-id=42", "room-id=43"),
                 raw.replace("#pond", "#fern"),
                 "@room-id=42;target-user-id=9;tmi-sent-ts=2000 :tmi.twitch.tv CLEARCHAT #pond :banned".into(),
+                "@room-id=42;target-user-id=8;ban-duration=111600;tmi-sent-ts=3000 :tmi.twitch.tv CLEARCHAT #pond :creek".into(),
             ],
         );
-        assert_eq!(history.len(), 2);
+        assert_eq!(history.len(), 3);
         assert!(history[0].deleted);
         assert!(
             matches!(&history[0].update, ChatUpdate::Message { id, text, .. } if id == "first" && text == "Earlier")
@@ -437,6 +454,10 @@ mod tests {
             &history[1].update, ChatUpdate::Notice { text, notice_chatters, .. }
                 if text == "banned has been banned."
                     && notice_chatters.first().is_some_and(|chatter| chatter.starts_notice == Some(true))
+        ));
+        assert!(matches!(
+            &history[2].update, ChatUpdate::Notice { text, .. }
+                if text == "creek has been timed out for 1d 7h."
         ));
     }
 
