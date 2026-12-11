@@ -18,6 +18,8 @@ In the composer, Tab completes an eligible emote at the caret. An unmatched Tab 
 
 The composer's smiley opens a searchable grid of 7TV, BetterTTV, FrankerFaceZ and eligible Twitch emotes. Each provider heading expands or collapses its alphabetical group. Choosing an image inserts its name at the caret or replaces the selected text.
 
+The picker ends with an Emoji group on Twitch and Kick, initially collapsed and expanded by a search. It includes Unicode emoji, country and subdivision flags, and skin tone variants from a bundled English Emojibase dataset. Search by English name, keyword or the emoji itself. Choosing one inserts its original Unicode text at the caret or replaces the selected text. Emoji names and search work offline. Flags use the bundled font, and other emoji use the fonts available on Windows.
+
 The 7TV group and Tab completion include approved personal emotes belonging to the selected Twitch viewer. In live chat, once 7TV announces a sender's personal set, that sender's new messages show their artwork, including when an alias also exists in the channel. The reader works signed out. Joined channels share one event connection, and receiving a Twitch message only checks local catalogues.
 
 When you send an emote from Twigchat, your chat row starts with the artwork from the draft. A larger image can replace it once ready. The platform's confirmed native emotes take precedence when it delivers the message.

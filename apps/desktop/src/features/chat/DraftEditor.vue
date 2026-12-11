@@ -180,12 +180,17 @@ function restoreSelection() {
 
 function finishPicker(name?: string) {
   const target = restoreSelection()
-  const emote = name && props.emotes.find(name)
 
-  if (!target || !emote) return
+  if (!target || !name) return
 
-  insertPickedEmote(target.field, target.range, emote)
-  edited()
+  const emote = props.emotes.find(name)
+
+  if (emote) {
+    insertPickedEmote(target.field, target.range, emote)
+    edited()
+  } else {
+    insertText(target.field, target.range, name)
+  }
 }
 
 function finishNotepad(text?: string) {

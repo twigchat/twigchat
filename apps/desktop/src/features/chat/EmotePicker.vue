@@ -26,14 +26,21 @@
             v-for="emote in group.emotes"
             :key="emote.text"
             v-memo="[emote, nearby.has(emote.text)]"
-            v-observe-tile="emote.text"
-            variant="tile"
+            v-observe-tile="emote.kind === 'emote' ? emote.text : ''"
+            :variant="emote.kind === 'emoji' ? 'emoji-tile' : 'tile'"
             data-emote-preview-group
-            :data-tooltip="emoteTooltip(emote, group.provider)"
-            :aria-label="emote.text"
+            :data-tooltip="
+              emote.kind === 'emoji' ? emote.label : emoteTooltip(emote, group.provider)
+            "
+            :aria-label="emote.kind === 'emoji' ? emote.label : emote.text"
             @click="emit('pick', emote.text)"
           >
-            <InlineEmote v-if="nearby.has(emote.text)" :emote="emote" :provider="group.provider" />
+            <span v-if="emote.kind === 'emoji'" aria-hidden="true">{{ emote.text }}</span>
+            <InlineEmote
+              v-else-if="nearby.has(emote.text)"
+              :emote="emote"
+              :provider="group.provider"
+            />
           </UiButton>
         </div>
       </section>
@@ -45,23 +52,43 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, reactive, ref, type ObjectDirective } from 'vue'
+import {
+  computed,
+  onBeforeUnmount,
+  reactive,
+  ref,
+  shallowRef,
+  watch,
+  type ObjectDirective,
+} from 'vue'
 import AppDialog from '../../ui/AppDialog.vue'
 import UiButton from '../../ui/UiButton.vue'
 import UiIcon from '../../ui/UiIcon.vue'
 import { emoteTooltip } from './emoteTooltip'
 import InlineEmote from './InlineEmote.vue'
 import type { EmoteGroup } from './draft'
+import type { UnicodeEmoji } from './emojiCatalogue'
 
 const props = defineProps<{ catalogue: EmoteGroup[] }>()
 const emit = defineEmits<{ close: []; pick: [name: string] }>()
 const query = ref('')
-const collapsed = reactive(new Set<string>())
+const emojis = shallowRef<UnicodeEmoji[]>([])
+const collapsed = reactive(new Set<string>(['Emoji']))
 const nearby = reactive(new Set<string>())
 let observer: IntersectionObserver | undefined
 
+void import('./emojiCatalogue').then(({ emojiCatalogue }) => {
+  emojis.value = emojiCatalogue
+})
+
+watch(query, (value) => {
+  if (value.trim()) collapsed.delete('Emoji')
+})
+
 const vObserveTile: ObjectDirective<HTMLButtonElement, string> = {
   mounted(button, { value: name }) {
+    if (!name) return
+
     if (typeof IntersectionObserver === 'undefined') {
       nearby.add(name)
       return
@@ -96,10 +123,16 @@ function toggle(provider: string) {
 const groups = computed(() => {
   const filter = query.value.trim().toLowerCase()
 
-  return props.catalogue
+  return [...props.catalogue, { provider: 'Emoji', emotes: emojis.value }]
     .map(({ provider, emotes }) => ({
       provider,
-      emotes: filter ? emotes.filter((emote) => emote.text.toLowerCase().includes(filter)) : emotes,
+      emotes: filter
+        ? emotes.filter(
+            (emote) =>
+              emote.text.toLowerCase().includes(filter) ||
+              (emote.kind === 'emoji' && emote.search.includes(filter)),
+          )
+        : emotes,
     }))
     .filter((group) => group.emotes.length)
 })

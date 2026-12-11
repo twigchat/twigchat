@@ -1,5 +1,6 @@
 import { startReplay } from './replay-server.mjs'
 import { copyDraft } from './draft-clipboard.mjs'
+import { verifyUnicodeEmoji } from './unicode-emoji.mjs'
 import assert from 'node:assert/strict'
 import { after, before, describe, test } from 'node:test'
 import { verifyGoLiveNotifications, verifyStreamDetails } from './stream-details.mjs'
@@ -2198,6 +2199,16 @@ for (const viewport of [
 
 // Interaction workflows run once in the tighter viewport. Repeat viewports only
 // for tests that exercise wrapping, overflow, responsive layout or scroll bounds.
+for (const platform of ['Twitch', 'Kick']) {
+  test(`pick Unicode emoji and flags, undo and send on ${platform}`, async (t) => {
+    const page = await openPickerDesktop(t, { width: 360, height: 420 }, () => {
+      window.kickPublisherReplay = true
+      window.extraJoinedChannels = [['107', 'sunset', 'kick']]
+    })
+    await verifyUnicodeEmoji(page, platform)
+  })
+}
+
 describe('compact chat interactions', () => {
   const viewport = { width: 360, height: 420 }
 
