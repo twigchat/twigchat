@@ -626,6 +626,7 @@ impl Room {
                         .into(),
                 }
             }
+            SendResult::Dropped => SendOutcome::Dropped,
             SendResult::Unknown => SendOutcome::Unknown,
         }
     }

@@ -143,12 +143,7 @@ async fn post(
         .await
         .map_err(|_| (false, SendOutcome::Unknown))?;
     if !sent.is_sent {
-        return Err((
-            false,
-            SendOutcome::Rejected {
-                reason: "Kick did not send this message.".into(),
-            },
-        ));
+        return Err((false, SendOutcome::Dropped));
     }
     sent.message_id
         .filter(|id| !id.is_empty())
@@ -158,6 +153,32 @@ async fn post(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn an_explicitly_unsent_receipt_is_a_silent_drop() {
+        let mut server = mockito::Server::new_async().await;
+        let api = Api::new(format!("{}/", server.url()).parse().unwrap()).unwrap();
+        let request = server
+            .mock("POST", "/chat")
+            .with_body(r#"{"data":{"is_sent":false,"message_id":null}}"#)
+            .expect(1)
+            .create_async()
+            .await;
+        let result = post(
+            &api,
+            "viewer-token",
+            &serde_json::json!({"content":"hello"}),
+        )
+        .await;
+        let (unauthorized, outcome) = result.err().expect("Kick explicitly did not send");
+        assert!(!unauthorized);
+        assert_eq!(
+            serde_json::to_value(outcome).unwrap(),
+            serde_json::json!({"kind":"dropped"}),
+        );
+        request.assert_async().await;
+    }
+
     #[test]
     fn text_limits_count_graphemes_and_bytes_before_submitting() {
         assert!(validate_text(&"e\u{301}".repeat(500)).is_ok());

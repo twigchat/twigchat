@@ -149,7 +149,7 @@ test('a hold repeats the original reply only after confirmation and stops across
 
   const second = repeat('repeat')
   answer({ kind: 'unknown' })
-  expect(await second).toBe(false)
+  expect(await second).toBe(true)
   expect(room.draft).toBe('here')
 
   room.editDraft('edited')
@@ -169,7 +169,7 @@ test('a hold repeats the original reply only after confirmation and stops across
   view.unmount()
 })
 
-test.each(['release', 'blur', 'denial'])('a delayed hold stops after %s', async (stop) => {
+test.each(['release', 'blur', 'ban'])('a delayed hold stops after %s', async (stop) => {
   const { room, view, draft, send, answer } = pendingSend()
   await draft.fill('keep this')
   vi.useFakeTimers()
@@ -182,8 +182,8 @@ test.each(['release', 'blur', 'denial'])('a delayed hold stops after %s', async 
     if (stop === 'release') window.dispatchEvent(new KeyboardEvent('keyup', { key: 'Enter' }))
     if (stop === 'blur') window.dispatchEvent(new Event('blur'))
     answer(
-      stop === 'denial'
-        ? { kind: 'held', reason: 'Held by moderation' }
+      stop === 'ban'
+        ? { kind: 'banned', reason: 'Banned from this channel' }
         : { ...message('receipt', 'keep this'), kind: 'accepted' },
     )
 
@@ -326,7 +326,8 @@ test('a rejected reply keeps its parent and a late receipt preserves a newly sel
   await flushPromises()
 
   expect(room.replyParent?.id).toBe('first')
-  expect(draft.text).toBe('Very quiet')
+  expect(draft.text).toBe('')
+  await draft.fill('Very quiet')
   await submit.trigger('click')
   await view.get('[data-message-id="second"] [data-tooltip="Reply"]').trigger('click')
   await draft.fill('A new reply')
@@ -399,7 +400,7 @@ test.each([
   view.unmount()
 })
 
-test('an HTTP send restriction preserves drafts and incoming chat; held text appears only upon delivery', async () => {
+test('an HTTP send restriction leaves the composer empty and keeps reading; held text appears only upon delivery', async () => {
   const { room, view, draft, submit, send, answer } = pendingSend()
   await draft.fill('hello')
   await submit.trigger('click')
@@ -409,31 +410,34 @@ test('an HTTP send restriction preserves drafts and incoming chat; held text app
   room.receive(message('other', 'good evening', 'other'))
   await nextTick()
 
-  expect(draft.text).toBe('hello')
+  expect(draft.text).toBe('')
   expect(view.get('.toast').text()).toContain('Subscribers may send here.')
   expect(view.get('ol li p').text()).toBe('good evening')
 
+  await draft.fill('hello')
   await submit.trigger('click')
   answer({ kind: 'held', reason: 'Held by AutoMod.' })
   await flushPromises()
 
   expect(view.findAll('ol li')).toHaveLength(1)
-  expect(draft.text).toBe('hello')
+  expect(draft.text).toBe('')
 
   room.receive(message('held', 'hello'))
   await settleChat()
   expect(view.findAll('ol li')).toHaveLength(2)
 
+  await draft.fill('hello')
   await submit.trigger('click')
   answer({ kind: 'unknown' })
   await flushPromises()
   room.receive({ kind: 'joined' })
   await nextTick()
 
-  expect(draft.text).toBe('hello')
+  expect(draft.text).toBe('')
   expect(send).toHaveBeenCalledTimes(3)
   expect(view.findAll('ol li')).toHaveLength(2)
 
+  await draft.fill('hello')
   await submit.trigger('click')
   answer({ kind: 'banned', reason: 'You are banned from this channel.' })
   await flushPromises()

@@ -131,7 +131,7 @@ test('a new sign-in by the same viewer retires the old send even if account upda
     const currentSelection = selections.get('pond')
 
     expect(currentSelection).not.toBe(oldSelection)
-    expect(draftField(app).text).toBe('from the first session')
+    expect(draftField(app).text).toBe('')
     await draftField(app).fill('from the next session')
     await send().trigger('click')
     oldFeed({ kind: 'banned' })

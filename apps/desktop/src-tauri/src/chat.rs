@@ -248,6 +248,7 @@ pub(crate) enum SendOutcome {
     Banned {
         reason: String,
     },
+    Dropped,
     Unknown,
 }
 

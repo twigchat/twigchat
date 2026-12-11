@@ -92,6 +92,7 @@ pub(crate) enum SendResult {
     Rejected { reason: String },
     Held { reason: String },
     Banned { reason: String },
+    Dropped,
     Unauthorized,
     Unknown,
 }
@@ -145,6 +146,7 @@ impl SendReceipt {
         };
         let reason = drop.message.filter(|message| !message.trim().is_empty());
         match drop.code.as_str() {
+            "msg_rejected" => SendResult::Dropped,
             "msg_duplicate" => SendResult::Duplicate {
                 reason: reason.unwrap_or_else(|| "Twitch declined this repeated message.".into()),
             },

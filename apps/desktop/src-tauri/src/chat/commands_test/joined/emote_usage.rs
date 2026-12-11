@@ -29,7 +29,7 @@ async fn confirmed_emote_usage_survives_reopening_the_workspace() {
 
     for (expected, response) in [
         (
-            "rejected",
+            "dropped",
             json!({"is_sent":false,"drop_reason":{"code":"msg_rejected"}}),
         ),
         (

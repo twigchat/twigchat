@@ -56,6 +56,45 @@ impl PendingSend {
 }
 
 #[tokio::test]
+async fn generic_rejections_are_silent_regardless_of_their_wording() {
+    let mut chat = Conversation::join().await;
+    for reason in [
+        Some("Your message could not be sent, please try again later."),
+        Some("A completely different explanation"),
+        None,
+    ] {
+        let request = chat
+            .http
+            .mock("POST", "/helix/chat/messages")
+            .with_body(json!({"data":[{"is_sent":false,"drop_reason":{"code":"msg_rejected","message":reason}}]}).to_string())
+            .expect(1)
+            .create_async()
+            .await;
+        assert_eq!(chat.send("hello pond").await, json!({"kind":"dropped"}));
+        request.assert_async().await;
+        request.remove_async().await;
+    }
+
+    let reason = "Your message could not be sent, please try again later.";
+    let restriction = chat
+        .http
+        .mock("POST", "/helix/chat/messages")
+        .with_body(
+            json!({"data":[{"is_sent":false,"drop_reason":{"code":"slow_mode","message":reason}}]})
+                .to_string(),
+        )
+        .expect(1)
+        .create_async()
+        .await;
+    assert_eq!(
+        chat.send("hello pond").await,
+        json!({"kind":"rejected","reason":reason}),
+        "the error code determines the outcome, even when the explanation is identical",
+    );
+    restriction.assert_async().await;
+}
+
+#[tokio::test]
 async fn repeating_a_twitch_message_sends_one_request_per_message() {
     let mut chat = Conversation::join().await;
     for (text, alternate) in [("Kappa", "Kappa \u{034f}"), ("hello pond", "hello  pond")] {

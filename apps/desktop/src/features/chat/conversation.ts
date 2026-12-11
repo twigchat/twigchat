@@ -97,7 +97,7 @@ export type SendOutcome =
   | ({ kind: 'accepted' } & Omit<TwitchMessage, 'timestamp'>)
   | { kind: 'delivered-after-close'; id: string }
   | { kind: 'rejected' | 'held' | 'banned' | 'cooldown'; reason: string }
-  | { kind: 'unknown' }
+  | { kind: 'dropped' | 'unknown' }
 
 export type SendMode = 'once' | 'keep-draft' | 'repeat'
 type Sender = (
@@ -138,7 +138,7 @@ export function createConversation(
   const draftCaret = ref<number>()
   const replyParent = shallowRef<ReplyParent>()
   const draft = computed(() => draftText(draftParts.value))
-  const pending = shallowRef<{ restoreDraft: () => void }>()
+  const pending = shallowRef<symbol>()
   const notice = ref('')
   let restrictionFeedback: string | undefined
   const canSend = computed(
@@ -304,6 +304,7 @@ export function createConversation(
     if (!send || !canSend.value) return
 
     const submitted = { text: draft.value, replyParent: replyParent.value, revision }
+    // The result controls whether an active hold continues, not delivery success.
     return async (mode: SendMode) => {
       if (sender.value !== send || revision !== submitted.revision || !canSend.value) return false
 
@@ -324,31 +325,15 @@ export function createConversation(
         ({ name, match }) => [name, sentDraftArtwork(match)] as const,
       ),
     )
-    const previousDraft =
-      mode === 'once'
-        ? { parts: draftParts.value, caret: draftCaret.value ?? submitted.text.length }
-        : undefined
-    if (previousDraft) editDraft('')
-    const clearedDraft = draftParts.value
-    const attempt = {
-      restoreDraft() {
-        if (!previousDraft || draftParts.value !== clearedDraft) return
-
-        revision++
-        draftParts.value = previousDraft.parts
-        draftCaret.value = previousDraft.caret
-      },
-    }
+    if (mode === 'once') editDraft('')
+    const attempt = Symbol('send')
     pending.value = attempt
-    let delivered = false
     const personal = personalSevenTv.value?.forSend(submitted.text)
     const sentSnapshot = snapshot()
     history.beginSend()
 
     try {
       const result = await send(submitted.text, submitted.replyParent?.id, mode)
-      delivered = result.kind === 'accepted' || result.kind === 'delivered-after-close'
-
       if (result.kind === 'accepted' && submittedArtwork.size)
         history.rememberSentArtwork(result.id, {
           viewerId: result.senderId,
@@ -394,19 +379,16 @@ export function createConversation(
 
         return true
       }
-
-      return result.kind === 'cooldown'
     } catch {
-      // The request may already have reached Twitch. Only a new click can retry it.
+      // A held gesture schedules the next attempt, even if this delivery is unknown.
       if (pending.value === attempt) notice.value = ''
     } finally {
       if (pending.value === attempt) {
-        if (!delivered) attempt.restoreDraft()
         endSend()
       }
     }
 
-    return false
+    return true
   }
 
   function receive(update: ChatUpdate, fromViewer = false) {
@@ -512,7 +494,6 @@ export function createConversation(
 
   function disconnect(resting = false) {
     if (!resting) {
-      pending.value?.restoreDraft()
       endSend()
       notice.value = ''
     }

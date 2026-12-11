@@ -1286,6 +1286,90 @@ test('Down clears a fresh draft after the last line', async (t) => {
   assert.equal(await draft.textContent(), '')
 })
 
+for (const platform of ['twitch', 'kick']) {
+  test(`${platform} held sends continue through errors and toasts`, async (t) => {
+    const page = await openDesktop(t, { width: 360, height: 420 }, () => {
+      window.kickPublisherReplay = true
+      window.extraJoinedChannels = [['107', 'sunset', 'kick']]
+    })
+    if (platform === 'kick') {
+      await page.getByRole('button', { name: 'Open Account' }).click()
+      await page.getByRole('button', { name: 'Kick accounts', exact: true }).click()
+      await page.getByRole('button', { name: 'Copy sign-in link' }).click()
+      await page.getByRole('button', { name: 'Sign out @kick-viewer' }).waitFor()
+      await page.getByRole('button', { name: 'Close Kick accounts' }).click()
+    }
+    await page
+      .getByRole('button', {
+        name: platform === 'kick' ? 'Open sunset Kick chat' : 'Open pond chat',
+        exact: true,
+      })
+      .click()
+    await page.evaluate(() => {
+      window.sendAttempts = []
+      window.sendReplay = (args) => {
+        const count = window.sendAttempts.push(args.text)
+        switch (count % 4) {
+          case 1:
+            return { kind: 'dropped' }
+          case 2:
+            return { kind: 'held', reason: 'Held by moderation.' }
+          case 3:
+            throw new Error('Connection interrupted')
+          default:
+            return {
+              kind: 'accepted',
+              id: `repeat-${count}`,
+              senderId: args.viewerId ?? '1',
+              senderName: 'PondKeeper',
+              text: args.text,
+            }
+        }
+      }
+    })
+    const draft = page.getByRole('textbox', { name: 'Message draft' })
+    const send = page.getByRole('button', { name: 'Send message' })
+    const attempts = () => page.evaluate(() => window.sendAttempts)
+    const toast = page.getByRole('complementary', { name: 'Chat notification' })
+    const start = Date.now()
+    await page.clock.install({ time: start })
+    await page.clock.pauseAt(start + 60_000)
+
+    for (const gesture of ['keys', 'button']) {
+      await draft.fill('keep sending')
+      const before = (await attempts()).length
+      if (gesture === 'keys') {
+        await page.keyboard.down('Control')
+        await page.keyboard.down('Enter')
+      } else {
+        await send.hover()
+        await page.mouse.down()
+      }
+      await page.clock.fastForward(500)
+      assert.equal((await attempts()).length, before + 1)
+      assert.equal(await toast.count(), 0, 'the generic failure stays hidden')
+      await page.clock.fastForward(1600)
+      assert.equal((await attempts()).length, before + 2)
+      assert.match(await toast.innerText(), /Held by moderation/)
+      await page.clock.fastForward(1600)
+      assert.equal((await attempts()).length, before + 3, 'a visible toast does not end the hold')
+      await page.clock.fastForward(1600)
+      assert.equal((await attempts()).length, before + 4, 'sending resumes after a request error')
+      assert.equal(await draft.textContent(), 'keep sending')
+      if (gesture === 'keys') {
+        await page.keyboard.up('Enter')
+        await page.keyboard.up('Control')
+      } else await page.mouse.up()
+      await page.clock.fastForward(3000)
+      assert.equal((await attempts()).length, before + 4)
+    }
+    await draft.press('Enter')
+    assert.equal((await attempts()).length, 9)
+    assert.equal(await draft.textContent(), '', 'a failed ordinary send stays cleared')
+    assert.equal(await toast.count(), 0)
+  })
+}
+
 test('holding Ctrl+Enter resumes after the Twitch send cooldown', async (t) => {
   const page = await openDesktop(t, { width: 500, height: 800 })
   await room(page, 'pond').click()

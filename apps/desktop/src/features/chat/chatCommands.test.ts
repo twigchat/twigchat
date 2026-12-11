@@ -43,7 +43,7 @@ test.each(['click', 'Enter', 'Ctrl+Enter'])(
   },
 )
 
-test('/me restores the exact draft when Twitch rejects it', async () => {
+test('/me leaves the composer empty when Twitch rejects it', async () => {
   const send = vi.fn(async () => ({
     kind: 'rejected' as const,
     reason: 'Channel is in slow mode.',
@@ -55,7 +55,7 @@ test('/me restores the exact draft when Twitch rejects it', async () => {
   await view.get('button[aria-label="Send message"]').trigger('click')
   await flushPromises()
 
-  expect(room.draft).toBe('/me  waves 🐸 ')
+  expect(room.draft).toBe('')
   expect(view.get('[role="status"]').text()).toBe('Channel is in slow mode.')
   view.unmount()
 })

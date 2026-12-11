@@ -135,7 +135,7 @@ test('revoking the viewer grant retires both readers and preserves both conversa
     expect(draftField(app).text).toBe('fern draft')
     expect(app.get('[aria-label="Send message"]').attributes('disabled')).toBeDefined()
     await open('pond')
-    expect(draftField(app).text).toBe('pond draft')
+    expect(draftField(app).text).toBe('')
     expect(app.findAll('[data-message-id] p').map((row) => row.text())).toEqual(['pond history'])
     expect(app.get('[data-message-id="pond-1"]').attributes('aria-description')).toBeUndefined()
     expect(invokeCommand.mock.calls.filter(([name]) => name === 'close_channel')).toHaveLength(2)
