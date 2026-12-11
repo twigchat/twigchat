@@ -10,6 +10,8 @@ The Windows app supports signing in, finding channels through Search chats and k
 
 Signed-in and signed-out viewers can read Twitch, 7TV, BetterTTV and FrankerFaceZ image emotes inline, including animation and 7TV overlays. Each message waits independently for its sender photo and badges. A stalled image lookup releases the text after 2.5 seconds. Hovering an emote requests its largest available preview. Messages and drafts choose an image resolution for the emote size and display density. The picker sizes images for its thumbnail tiles. The first emote lookup fills in artwork on the same line. If a channel later reassigns a name, earlier messages keep their original image. Copy to draft preserves the original text.
 
+Country flag emoji render in color in Twitch and Kick messages and drafts using a bundled font. Flag rendering works offline and needs no system font installation or external font service. Copying and sending preserve the original Unicode text.
+
 The sidebar shows live channels first and keeps the viewer's drag order within each group. When a stream ends, the channel returns to its preferred position among the other chats. Joined channels keep their saved order across restarts. Chat opens directly on the timeline, and web links in messages open in the default browser.
 
 In the composer, Tab completes an eligible emote at the caret. An unmatched Tab keeps the caret in the draft. Twitch-confirmed sends determine which names appear first. One usage history follows the viewer across channels, sign-ins and restarts on this PC.
