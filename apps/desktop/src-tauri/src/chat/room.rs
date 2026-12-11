@@ -609,6 +609,7 @@ impl Room {
                 SendOutcome::Rejected { reason }
             }
             SendResult::Held { reason } => SendOutcome::Held { reason },
+            SendResult::PermissionDenied { reason } => SendOutcome::PermissionDenied { reason },
             SendResult::Banned { reason } => {
                 self.deliver(ChatUpdate::Banned);
                 SendOutcome::Banned { reason }

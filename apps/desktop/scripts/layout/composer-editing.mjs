@@ -99,7 +99,8 @@ export async function verifyEmoteCycling(page) {
       window.releaseEmoteSend({ kind: 'rejected', reason: 'Replay refusal' }),
     )
     await page.getByText('Replay refusal', { exact: true }).waitFor()
-    await draft.getByRole('img', { name, exact: true }).waitFor()
+    if (key === 'Enter') assert.equal(await draft.textContent(), '')
+    else await draft.getByRole('img', { name, exact: true }).waitFor()
     assert.ok(await strip.isHidden())
   }
 }

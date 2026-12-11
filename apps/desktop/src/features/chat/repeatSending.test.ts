@@ -19,6 +19,61 @@ test.each([
   { platform: 'kick', gesture: 'Ctrl+Enter' },
   { platform: 'kick', gesture: 'button' },
 ] as const)(
+  '$platform stops a held $gesture after a permission denial and keeps its draft and reader',
+  async ({ platform, gesture }) => {
+    vi.useFakeTimers()
+    const send = vi.fn(async (): Promise<SendOutcome> => ({
+      kind: 'permission-denied',
+      reason: 'Permission denied.',
+    }))
+    const room = createConversation('pond', send)
+    room.receive({ kind: 'joined' })
+    const view = mount(LiveChat, {
+      props: {
+        conversation: room,
+        access: {
+          kind: 'viewer',
+          platform,
+          viewerId: 'viewer',
+          viewerLogin: 'pondkeeper',
+          generation: 0,
+        },
+      },
+    })
+    try {
+      await draftField(view).fill('keep this draft')
+      if (gesture === 'Ctrl+Enter')
+        await view.get('[role="textbox"]').trigger('keydown', { key: 'Enter', ctrlKey: true })
+      else
+        await view.get('[aria-label="Send message"]').trigger('pointerdown', {
+          isPrimary: true,
+          button: 0,
+          pointerId: 1,
+        })
+      await vi.advanceTimersByTimeAsync(4500)
+      expect(send).toHaveBeenCalledTimes(1)
+      expect(room.draft).toBe('keep this draft')
+      expect(room.status).toBe('joined')
+      expect(room.restricted).toBe(false)
+      expect(view.get('.toast').text()).toContain('Permission denied.')
+      expect(draftField(view).readOnly).toBe(false)
+      // A new explicit gesture can retry after permissions change.
+      await view.get('[aria-label="Send message"]').trigger('click')
+      await vi.advanceTimersByTimeAsync(0)
+      expect(send).toHaveBeenCalledTimes(2)
+    } finally {
+      view.unmount()
+      vi.useRealTimers()
+    }
+  },
+)
+
+test.each([
+  { platform: 'twitch', gesture: 'Ctrl+Enter' },
+  { platform: 'twitch', gesture: 'button' },
+  { platform: 'kick', gesture: 'Ctrl+Enter' },
+  { platform: 'kick', gesture: 'button' },
+] as const)(
   '$platform keeps a held $gesture sending through failures and notices until release',
   async ({ platform, gesture }) => {
     vi.useFakeTimers()

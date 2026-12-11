@@ -95,14 +95,14 @@ async fn a_send_http_error_cannot_establish_a_channel_ban() {
         (
             403,
             r#"{"error":"Forbidden","status":403,"message":"This viewer cannot send messages in this channel."}"#,
-            SendResult::Rejected {
+            SendResult::PermissionDenied {
                 reason: "This viewer cannot send messages in this channel.".into(),
             },
         ),
         (
             403,
             r#"{"message":" "}"#,
-            SendResult::Rejected {
+            SendResult::PermissionDenied {
                 reason: "Twitch did not permit this account to send to this channel.".into(),
             },
         ),

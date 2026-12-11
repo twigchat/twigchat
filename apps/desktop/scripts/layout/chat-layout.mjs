@@ -1368,6 +1368,32 @@ for (const platform of ['twitch', 'kick']) {
     assert.equal((await attempts()).length, 9)
     assert.equal(await draft.textContent(), '', 'a failed ordinary send stays cleared')
     assert.equal(await toast.count(), 0)
+    await page.evaluate(() => {
+      window.sendReplay = (args) => {
+        window.sendAttempts.push(args.text)
+        return { kind: 'permission-denied', reason: 'Permission denied.' }
+      }
+    })
+    for (const gesture of ['keys', 'button']) {
+      await draft.fill('keep this draft')
+      const before = (await attempts()).length
+      if (gesture === 'keys') {
+        await page.keyboard.down('Control')
+        await page.keyboard.down('Enter')
+      } else {
+        await send.hover()
+        await page.mouse.down()
+      }
+      await page.clock.fastForward(5000)
+      assert.equal((await attempts()).length, before + 1, 'permission denial ends the hold')
+      assert.equal(await draft.textContent(), 'keep this draft')
+      assert.equal(await draft.getAttribute('aria-readonly'), 'false')
+      assert.match(await toast.innerText(), /Permission denied/)
+      if (gesture === 'keys') {
+        await page.keyboard.up('Enter')
+        await page.keyboard.up('Control')
+      } else await page.mouse.up()
+    }
   })
 }
 

@@ -96,7 +96,7 @@ export type ChatUpdate =
 export type SendOutcome =
   | ({ kind: 'accepted' } & Omit<TwitchMessage, 'timestamp'>)
   | { kind: 'delivered-after-close'; id: string }
-  | { kind: 'rejected' | 'held' | 'banned' | 'cooldown'; reason: string }
+  | { kind: 'rejected' | 'held' | 'banned' | 'cooldown' | 'permission-denied'; reason: string }
   | { kind: 'dropped' | 'unknown' }
 
 export type SendMode = 'once' | 'keep-draft' | 'repeat'
@@ -360,6 +360,8 @@ export function createConversation(
       if (status.value !== 'joined' && status.value !== 'joining') return false
 
       notice.value = 'reason' in result ? result.reason : ''
+
+      if (result.kind === 'permission-denied') return false
 
       if (result.kind === 'accepted') {
         if (sentDrafts.at(-1) !== submitted.text) sentDrafts.push(submitted.text)

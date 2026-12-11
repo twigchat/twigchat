@@ -242,6 +242,9 @@ pub(crate) enum SendOutcome {
     Rejected {
         reason: String,
     },
+    PermissionDenied {
+        reason: String,
+    },
     Held {
         reason: String,
     },
