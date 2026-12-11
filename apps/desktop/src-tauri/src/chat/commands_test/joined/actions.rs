@@ -6,9 +6,8 @@ async fn action_messages_reach_helix_and_confirm_only_the_action_body() {
     let mut server = Server::new_async().await;
     let (mut desktop, wire, _) = launch(directory.path(), &server).await;
     desktop.sign_in_as("42").await;
-    let _subscriptions = subscriptions(&mut server, "42", "actions", "", 5).await;
     open(&mut desktop, &mut server, "pond", "19", "active").await;
-    let _socket = welcome(&wire, "actions").await;
+    let _socket = welcome(&wire, &[("pond", "19")]).await;
     assert_eq!(desktop.next_update().await["update"]["kind"], "joined");
 
     for (index, (draft, wire, body)) in [

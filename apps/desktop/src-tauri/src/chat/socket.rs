@@ -114,11 +114,56 @@ impl EventSub {
         )
     }
 
+    pub(super) fn listen_whispers<Emit>(
+        &self,
+        grant: ViewerGrant,
+        emit: Emit,
+    ) -> impl Future<Output = ()> + use<Emit>
+    where
+        Emit: Fn(SocketEvent),
+    {
+        self.listen_kind(
+            super::whispers::TOPIC,
+            super::whispers::TOPIC,
+            grant,
+            false,
+            emit,
+        )
+    }
+
+    #[cfg(test)]
     pub(super) fn listen<Emit>(
         &self,
         broadcaster_id: &str,
         membership_id: &str,
         grant: ViewerGrant,
+        emit: Emit,
+    ) -> impl Future<Output = ()> + use<Emit>
+    where
+        Emit: Fn(SocketEvent),
+    {
+        self.listen_kind(broadcaster_id, membership_id, grant, false, emit)
+    }
+
+    pub(super) fn watch_stream<Emit>(
+        &self,
+        broadcaster_id: &str,
+        membership_id: &str,
+        grant: ViewerGrant,
+        emit: Emit,
+    ) -> impl Future<Output = ()> + use<Emit>
+    where
+        Emit: Fn(SocketEvent),
+    {
+        self.listen_kind(broadcaster_id, membership_id, grant, true, emit)
+    }
+
+    fn listen_kind<Emit>(
+        &self,
+        broadcaster_id: &str,
+        membership_id: &str,
+        grant: ViewerGrant,
+        streams_only: bool,
         emit: Emit,
     ) -> impl Future<Output = ()> + use<Emit>
     where
@@ -152,7 +197,8 @@ impl EventSub {
             session.rooms.clone()
         };
         let (sender, mut updates) = mpsc::unbounded_channel();
-        let registration = Registration::open(rooms, broadcaster_id, membership_id, sender);
+        let registration =
+            Registration::open(rooms, broadcaster_id, membership_id, streams_only, sender);
         async move {
             let _registration = registration;
             while let Some(event) = updates.recv().await {

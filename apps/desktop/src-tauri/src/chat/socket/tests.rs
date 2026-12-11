@@ -1,6 +1,7 @@
 mod opening;
 mod receipt;
 mod recovery;
+mod streams;
 mod whispers;
 
 use futures_util::SinkExt;
@@ -500,6 +501,7 @@ async fn chat_and_moderation_are_delivered_once_for_the_selected_viewer() {
             sender_id: "8".into(),
             timestamp: "2026-01-01T12:00:00.000Z".into(),
             notice: Some(ModerationNotice {
+                banned: false,
                 text: "creek has been timed out or banned.".into(),
                 exact: false,
                 name: "creek".into(),

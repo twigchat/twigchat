@@ -58,6 +58,7 @@ import {
 } from './composer-emotes.mjs'
 import {
   room,
+  settleChat,
   timeline,
   layout,
   messages,
@@ -2029,6 +2030,50 @@ test('leave a whisper from the sidebar with the pointer or keyboard', async (t) 
 
 test('complete viewer commands and keep them out of public chat', async (t) => {
   await verifyChatCommands(await openDesktop(t, { width: 360, height: 420 }))
+})
+
+test('public reading continues through a ban in the compact chat', async (t) => {
+  const page = await openDesktop(t, { width: 360, height: 420 })
+  await room(page, 'pond').click()
+  const draft = page.getByRole('textbox', { name: 'Message draft' })
+  await draft.fill('saved draft')
+  await page.evaluate(() => {
+    window.chatReplay.publish('pond', { kind: 'banned' })
+    window.chatReplay.publish('pond', { kind: 'read-only', reason: 'banned' })
+    window.chatReplay.publish('pond', {
+      kind: 'message',
+      id: 'public-after-ban',
+      senderId: '8',
+      senderName: 'Creek',
+      text: 'Public reading continues',
+      timestamp: '2026-12-11T12:00:00Z',
+    })
+  })
+  await settleChat(page)
+  await page.locator('[data-message-id="public-after-ban"]').waitFor()
+  assert.equal(await draft.innerText(), 'saved draft')
+  assert.equal(await draft.isEditable(), false)
+  assert.equal(
+    await page.getByRole('button', { name: 'Send message', exact: true }).isEnabled(),
+    false,
+  )
+  const toast = page.getByRole('complementary', { name: 'Chat notification' })
+  assert.match(await toast.innerText(), /You can still read chat/)
+  await toast.getByRole('button', { name: 'Retry sending', exact: true }).click()
+  await toast.waitFor({ state: 'hidden' })
+  assert.equal(await draft.isEditable(), true)
+  assert.equal(await draft.innerText(), 'saved draft')
+  assert.deepEqual(await page.evaluate(() => window.chatReplay.sends), [])
+  await page.evaluate(() =>
+    window.chatReplay.publish('pond', { kind: 'read-only', reason: 'banned' }),
+  )
+  await toast.waitFor()
+  await toast.getByRole('button', { name: 'Dismiss notification' }).click()
+  await toast.waitFor({ state: 'hidden' })
+  assert.equal(await draft.isEditable(), false)
+  await page.evaluate(() => window.chatReplay.deleteMessage('pond', 'public-after-ban'))
+  await page.locator('[data-message-id="public-after-ban"].deleted').waitFor()
+  assert.deepEqual(await page.evaluate(() => window.chatReplay.sends), [])
 })
 
 for (const viewport of [

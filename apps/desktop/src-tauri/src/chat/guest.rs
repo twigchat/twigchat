@@ -1,4 +1,5 @@
 mod wire;
+pub(super) use wire::ReadError;
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
@@ -9,9 +10,9 @@ use tokio::time::{Instant, sleep};
 use crate::remembered::AccountStatus;
 use crate::workspace::{ChannelProfile, Platform, Workspace};
 
+use super::ChatUpdate;
 use super::helix::ChannelLookup;
 use super::recovery::ReconnectBackoff;
-use super::{ChatUpdate, MessageHighlight};
 
 pub(super) struct GuestReaders {
     irc: Arc<wire::GuestIrc>,
@@ -85,11 +86,13 @@ impl GuestReaders {
         }
     }
 
-    pub(super) async fn supplement(
+    pub(super) async fn read_profile(
         &self,
         profile: &ChannelProfile,
+        on_verified: impl Fn() -> bool,
+        on_disconnected: impl Fn(),
         mut publish: impl FnMut(ChatUpdate) -> bool,
-    ) {
+    ) -> Result<(), ReadError> {
         let mut backoff = ReconnectBackoff::default();
         loop {
             let started = Instant::now();
@@ -97,29 +100,16 @@ impl GuestReaders {
                 .irc
                 .listen(
                     &profile.login,
-                    true,
-                    |id| std::future::ready(id == profile.id),
-                    |update| match update {
-                        ChatUpdate::Message {
-                            id,
-                            highlight: Some(MessageHighlight::FirstMessage),
-                            ..
-                        } => publish(ChatUpdate::MessageHighlight {
-                            id,
-                            highlight: MessageHighlight::FirstMessage,
-                        }),
-                        update @ ChatUpdate::ClearSender {
-                            notice: Some(_), ..
-                        } => publish(update),
-                        _ => true,
-                    },
+                    |id| std::future::ready(id == profile.id && on_verified()),
+                    &mut publish,
                 )
                 .await;
             match result {
                 Err(wire::ReadError::Disconnected) => {
+                    on_disconnected();
                     sleep(backoff.after_disconnect(started.elapsed())).await;
                 }
-                _ => return,
+                result => return result,
             }
         }
     }
@@ -284,7 +274,6 @@ impl Reader {
             let result = irc
                 .listen(
                     login,
-                    initial_room.is_none(),
                     |id| {
                         self.verify(
                             id,
@@ -312,7 +301,7 @@ impl Reader {
                     return;
                 }
                 match (&*state, error) {
-                    (ReadState::Reading { .. }, wire::ReadError::Disconnected) => {}
+                    (_, wire::ReadError::Disconnected) => {}
                     (ReadState::Reading { .. }, wire::ReadError::Denied) => {
                         publish(ChatUpdate::Inaccessible);
                         return;

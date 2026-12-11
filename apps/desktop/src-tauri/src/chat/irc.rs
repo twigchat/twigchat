@@ -156,7 +156,12 @@ impl<'a> Line<'a> {
             "PRIVMSG" | "USERNOTICE" => {
                 let raw_body = text.unwrap_or_default();
                 let body = action_body(raw_body);
-                let notice = self.tag("system-msg").map(unescape_tag);
+                let notice = self.tag("system-msg").map(unescape_tag).or_else(|| {
+                    (self.command == "USERNOTICE"
+                        && (self.tag("msg-id") == Some("announcement")
+                            || self.tag("source-msg-id") == Some("announcement")))
+                    .then(|| "Announcement".into())
+                });
                 let sender_id = self.tag("user-id");
                 let login = self
                     .tag("login")
@@ -237,6 +242,7 @@ impl<'a> Line<'a> {
                         sender_id: sender_id.into(),
                         timestamp,
                         notice: text.map(|name| ModerationNotice {
+                            banned: self.tag("ban-duration").is_none(),
                             text: match self
                                 .tag("ban-duration")
                                 .and_then(|value| value.parse::<u64>().ok())
@@ -341,6 +347,23 @@ mod tests {
     use super::*;
 
     #[test]
+    fn announcements_keep_their_notice_body_and_emotes_without_system_text() {
+        for tags in [
+            "msg-id=announcement",
+            "msg-id=sharedchatnotice;source-msg-id=announcement",
+        ] {
+            let raw = format!(
+                "@id=announcement;room-id=19;user-id=8;display-name=Creek;system-msg=;emotes=25:6-10;tmi-sent-ts=1000;{tags} :creek!c@c USERNOTICE #pond :Hello Kappa"
+            );
+            let update = Line::parse(&raw).unwrap().chat_update("19").unwrap();
+            let value = serde_json::to_value(update).unwrap();
+            assert_eq!(value["notice"], "Announcement");
+            assert_eq!(value["text"], "Hello Kappa");
+            assert_eq!(value["fragments"][1]["kind"], "emote");
+        }
+    }
+
+    #[test]
     fn reads_watch_streaks_and_timeout_details_from_public_irc() {
         let streak = Line::parse(r"@room-id=42;user-id=8;display-name=Creek;login=creek;id=watch;tmi-sent-ts=1000;system-msg=Creek\swatched\s90\sconsecutive\sstreams! :tmi.twitch.tv USERNOTICE #pond :Hello all").unwrap();
         assert!(matches!(
@@ -351,7 +374,7 @@ mod tests {
         let timeout = Line::parse("@room-id=42;target-user-id=8;ban-duration=10;tmi-sent-ts=2000 :tmi.twitch.tv CLEARCHAT #pond :creek").unwrap();
         assert!(matches!(
             timeout.chat_update("42"),
-            Some(ChatUpdate::ClearSender { notice: Some(ModerationNotice { text, exact: true, name, login }), .. })
+            Some(ChatUpdate::ClearSender { notice: Some(ModerationNotice { text, exact: true, name, login, .. }), .. })
                 if text == "creek has been timed out for 10s."
                     && name == "creek"
                     && login.as_deref() == Some("creek")

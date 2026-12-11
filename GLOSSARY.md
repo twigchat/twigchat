@@ -14,7 +14,7 @@ The **active chat** is the joined channel currently displayed in the main pane. 
 
 **Keep connection** is a per-channel preference that keeps receiving chat messages, moderation and mentions while another view is open. It starts off. Go-live notifications have their own preference.
 
-A **channel ban** is a channel moderation action that removes a viewer's access to read and participate in that channel's live chat.
+A **channel ban** is a channel moderation action that restricts the selected account's participation. Twitch also revokes that account's authenticated chat reading. Twigchat can continue reading a separately verified public guest room while sending stays disabled.
 
 A **draft** is the message text the viewer is composing in one joined channel. It stays with that channel when the viewer opens another chat or changes accounts.
 

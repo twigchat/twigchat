@@ -10,6 +10,7 @@ pub(super) type Rooms = BTreeMap<String, Arc<Membership>>;
 
 pub(super) struct Membership {
     pub id: String,
+    pub streams_only: bool,
     pub notifications: Mutex<Notifications>,
     listeners: Mutex<Listeners>,
 }
@@ -24,9 +25,10 @@ struct Listeners {
 }
 
 impl Membership {
-    fn new(id: &str) -> Self {
+    fn new(id: &str, streams_only: bool) -> Self {
         Self {
             id: id.to_owned(),
+            streams_only,
             notifications: Mutex::default(),
             listeners: Mutex::default(),
         }
@@ -95,16 +97,20 @@ impl Registration {
         rooms: watch::Sender<Rooms>,
         broadcaster: &str,
         id: &str,
+        streams_only: bool,
         updates: mpsc::UnboundedSender<SocketEvent>,
     ) -> Self {
         let mut added = None;
         rooms.send_modify(|members| {
             let current = members
                 .entry(broadcaster.into())
-                .or_insert_with(|| Arc::new(Membership::new(id)));
-            if current.id != id || current.listeners.lock().expect("room listeners").ended {
+                .or_insert_with(|| Arc::new(Membership::new(id, streams_only)));
+            if current.id != id
+                || current.streams_only != streams_only
+                || current.listeners.lock().expect("room listeners").ended
+            {
                 current.finish(ChatUpdate::Unavailable);
-                *current = Arc::new(Membership::new(id));
+                *current = Arc::new(Membership::new(id, streams_only));
             }
             let mut listeners = current.listeners.lock().expect("room listeners");
             let key = listeners.next_id;

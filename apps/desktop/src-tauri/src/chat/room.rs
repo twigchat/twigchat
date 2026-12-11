@@ -1,4 +1,5 @@
 use std::collections::HashSet;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -6,7 +7,7 @@ use crate::remembered::ViewerSession;
 use crate::sign_in::Accounts;
 use crate::workspace::{ChannelProfile, JoinedChannel, Platform};
 
-use super::guest::GuestReaders;
+use super::guest::{GuestReaders, ReadError};
 use super::helix::{ChannelLookup, Helix, HelixError, SendResult};
 use super::rooms::{LastSend, MembershipAccess, ReadDenial, SignedInRooms};
 use super::socket::{EventSub, SocketEvent, ViewerGrant};
@@ -34,7 +35,7 @@ fn duplicate_message_variant(text: &str) -> Option<String> {
 enum Access {
     Opening { left_during_lookup: HashSet<String> },
     Joined,
-    Banned,
+    Restricted,
     Closed,
 }
 
@@ -48,15 +49,6 @@ impl ResolvedMembership {
     fn denied(&self) -> Option<ReadDenial> {
         *self.access.denial.borrow()
     }
-
-    async fn wait_for_denial(&self) -> ReadDenial {
-        let mut updates = self.access.denial.subscribe();
-        updates
-            .wait_for(Option::is_some)
-            .await
-            .expect("membership owns sender")
-            .expect("read denial")
-    }
 }
 
 pub(super) struct Room {
@@ -65,6 +57,7 @@ pub(super) struct Room {
     access: Mutex<Access>,
     membership: OnceLock<ResolvedMembership>,
     stopped: tokio::sync::watch::Sender<bool>,
+    public_ready: AtomicBool,
     publish: Box<dyn Fn(ChatUpdate) -> bool + Send + Sync>,
 }
 
@@ -82,6 +75,7 @@ impl Room {
             }),
             membership: OnceLock::new(),
             stopped: tokio::sync::watch::channel(false).0,
+            public_ready: AtomicBool::new(false),
             publish: Box::new(publish),
         }
     }
@@ -108,7 +102,12 @@ impl Room {
 
     fn deliver(&self, update: ChatUpdate) {
         let mut access = self.access.lock().expect("channel access");
-        if matches!(*access, Access::Banned | Access::Closed) {
+        if matches!(*access, Access::Closed)
+            || (matches!(*access, Access::Restricted)
+                && (!matches!(update, ChatUpdate::Banned)
+                    || self.membership.get().and_then(ResolvedMembership::denied)
+                        == Some(ReadDenial::Banned)))
+        {
             return;
         }
         // Concurrent exact lookups can share this membership. Once either reader is denied,
@@ -124,19 +123,128 @@ impl Room {
             ChatUpdate::Joined => *access = Access::Joined,
             ChatUpdate::Banned => {
                 self.deny(ReadDenial::Banned);
-                *access = Access::Banned;
-                self.stopped.send_replace(true);
+                *access = Access::Restricted;
+            }
+            ChatUpdate::Inaccessible if self.membership.get().is_some() => {
+                self.deny(ReadDenial::Inaccessible);
+                *access = Access::Restricted;
             }
             ChatUpdate::Inaccessible | ChatUpdate::NotFound | ChatUpdate::Unavailable => {
-                if matches!(update, ChatUpdate::Inaccessible) {
-                    self.deny(ReadDenial::Inaccessible);
-                }
                 *access = Access::Closed;
                 self.stopped.send_replace(true);
             }
             _ => {}
         }
+        let accepted = (self.publish)(update);
+        let reading = !matches!(*access, Access::Restricted)
+            || !self.public_ready.load(Ordering::Acquire)
+            || self
+                .membership
+                .get()
+                .and_then(ResolvedMembership::denied)
+                .is_none_or(|reason| (self.publish)(reason.reading()));
+        if !accepted || !reading {
+            *access = Access::Closed;
+            self.stopped.send_replace(true);
+        }
+    }
+
+    fn public_verified(&self) -> bool {
+        let Some(_session) = self.session.current() else {
+            return false;
+        };
+        let mut access = self.access.lock().expect("channel access");
+        if matches!(*access, Access::Closed) {
+            return false;
+        }
+        self.public_ready.store(true, Ordering::Release);
+        let denial = self
+            .membership
+            .get()
+            .expect("verified membership")
+            .access
+            .denial
+            .borrow();
+        let update = if let Some(reason) = *denial {
+            *access = Access::Restricted;
+            reason.reading()
+        } else {
+            *access = Access::Joined;
+            ChatUpdate::Joined
+        };
+        let accepted = (self.publish)(update);
+        drop(denial);
+        if !accepted {
+            *access = Access::Closed;
+            self.stopped.send_replace(true);
+            return false;
+        }
+        true
+    }
+
+    fn deliver_public(&self, update: ChatUpdate) -> bool {
+        let Some(_session) = self.session.current() else {
+            return false;
+        };
+        if matches!(&update, ChatUpdate::ClearSender { sender_id, notice: Some(notice), .. }
+            if sender_id == &self.session.viewer.id && notice.banned)
+        {
+            self.deliver(ChatUpdate::Banned);
+        }
+        let mut access = self.access.lock().expect("channel access");
+        if matches!(*access, Access::Closed) {
+            return false;
+        }
         if !(self.publish)(update) {
+            *access = Access::Closed;
+            self.stopped.send_replace(true);
+            return false;
+        }
+        true
+    }
+
+    fn public_ended(&self, result: Result<(), ReadError>) {
+        self.public_ready.store(false, Ordering::Release);
+        let mut access = self.access.lock().expect("channel access");
+        if !matches!(*access, Access::Closed) {
+            (self.publish)(match result {
+                Err(ReadError::Unverified) => ChatUpdate::Unverified,
+                Err(ReadError::Denied) => ChatUpdate::Inaccessible,
+                _ => ChatUpdate::Unavailable,
+            });
+            *access = Access::Closed;
+            self.stopped.send_replace(true);
+        }
+    }
+
+    fn reconcile_restriction(&self) {
+        let Some(_session) = self.session.current() else {
+            return;
+        };
+        let mut access = self.access.lock().expect("channel access");
+        if !self.public_ready.load(Ordering::Acquire) || matches!(*access, Access::Closed) {
+            return;
+        }
+        let Some(member) = self.membership.get() else {
+            return;
+        };
+        // Keep the shared read guard until the local update is published.
+        // Observers never write a sampled value back into the shared watch.
+        let denial = member.access.denial.borrow();
+        let update = match (*denial, &*access) {
+            (Some(reason), Access::Joined) => {
+                *access = Access::Restricted;
+                Some(reason.reading())
+            }
+            (None, Access::Restricted) => {
+                *access = Access::Joined;
+                Some(ChatUpdate::SendingReady)
+            }
+            _ => None,
+        };
+        if let Some(update) = update
+            && !(self.publish)(update)
+        {
             *access = Access::Closed;
             self.stopped.send_replace(true);
         }
@@ -160,7 +268,7 @@ impl Room {
         helix: Helix,
         eventsub: EventSub,
         rooms: &Arc<SignedInRooms>,
-        guests: Option<&GuestReaders>,
+        guests: &GuestReaders,
     ) {
         let mut stopped = self.stopped.subscribe();
         tokio::select! {
@@ -169,8 +277,10 @@ impl Room {
             _ = self.session.ended() => self.deliver(ChatUpdate::Unavailable),
             _ = self.join(&accounts, &helix, &eventsub, rooms, guests) => {},
         }
-        if matches!(*self.access.lock().expect("channel access"), Access::Banned)
-            && let Some(membership) = self.membership.get()
+        if matches!(
+            *self.access.lock().expect("channel access"),
+            Access::Restricted
+        ) && let Some(membership) = self.membership.get()
         {
             // Keep the reader reachable by Leave while a pending receipt can still explain the ban.
             let _finished = membership.access.sending.lock().await;
@@ -246,13 +356,39 @@ impl Room {
         Ok(channel)
     }
 
+    pub(super) fn confirm_saved(&self, rooms: &SignedInRooms) -> Result<JoinedChannel, ChatUpdate> {
+        let ChannelLookup::Saved { id, membership_id } = &self.lookup else {
+            return Err(ChatUpdate::Unavailable);
+        };
+        // Read under the workspace guard without rewriting profile or links.
+        // Do not hold session/access locks while waiting for another process.
+        let channel = rooms
+            .workspace
+            .saved_channel(Platform::Twitch, id, membership_id)
+            .map_err(|_| ChatUpdate::Unavailable)?
+            .ok_or(ChatUpdate::Unavailable)?;
+        let _session = self.session.current().ok_or(ChatUpdate::Unavailable)?;
+        let access = self.access.lock().expect("channel access");
+        if !matches!(&*access, Access::Opening { left_during_lookup } if !left_during_lookup.contains(id))
+        {
+            return Err(ChatUpdate::Unavailable);
+        }
+        self.membership
+            .set(ResolvedMembership {
+                channel: channel.clone(),
+                access: rooms.membership_access(membership_id, self.session.generation),
+            })
+            .expect("channel identity resolved once");
+        Ok(channel)
+    }
+
     async fn join(
         self: &Arc<Self>,
         accounts: &Arc<Accounts>,
         helix: &Helix,
         eventsub: &EventSub,
         rooms: &Arc<SignedInRooms>,
-        guests: Option<&GuestReaders>,
+        guests: &GuestReaders,
     ) {
         // A login may resolve to any saved broadcaster after a rename. Remember which
         // memberships existed before the network request, so a late reply cannot revive one.
@@ -267,27 +403,29 @@ impl Room {
                 return;
             }
         };
-        let profile = match self.resolve(accounts, helix).await {
-            Ok(profile) => profile,
-            Err(update) => {
-                self.deliver(update);
-                return;
+        let resolution = self.resolve(accounts, helix).await;
+        let channel = match resolution {
+            Ok(profile) => {
+                let expected_membership = self.lookup.saved_membership().or_else(|| {
+                    twitch_channels
+                        .iter()
+                        .find(|saved| saved.profile.id == profile.id)
+                        .map(|saved| saved.membership_id.as_str())
+                });
+                rooms
+                    .remember(
+                        Arc::clone(self),
+                        profile,
+                        expected_membership.map(str::to_owned),
+                    )
+                    .await
             }
+            Err(ChatUpdate::Unavailable) if matches!(self.lookup, ChannelLookup::Saved { .. }) => {
+                rooms.restore_saved(Arc::clone(self)).await
+            }
+            Err(update) => Err(update),
         };
-        let expected_membership = self.lookup.saved_membership().or_else(|| {
-            twitch_channels
-                .iter()
-                .find(|saved| saved.profile.id == profile.id)
-                .map(|saved| saved.membership_id.as_str())
-        });
-        let channel = match rooms
-            .remember(
-                Arc::clone(self),
-                profile,
-                expected_membership.map(str::to_owned),
-            )
-            .await
-        {
+        let channel = match channel {
             Ok(channel) => channel,
             Err(update) => {
                 self.deliver(update);
@@ -298,10 +436,6 @@ impl Room {
         let membership_id = channel.membership_id.clone();
         self.deliver(ChatUpdate::ChannelResolved { channel });
         let membership = self.membership.get().expect("resolved membership");
-        if let Some(reason) = membership.denied() {
-            self.deliver(reason.update());
-            return;
-        }
         // Close and Leave take the same lock. A late lookup must never register
         // its old membership after a fresh join of the same broadcaster.
         let deliveries = {
@@ -312,14 +446,20 @@ impl Room {
             if matches!(*access, Access::Closed) {
                 return;
             }
-            eventsub.listen(
+            eventsub.watch_stream(
                 &broadcaster_id,
                 &membership_id,
                 ViewerGrant::verified(self.session.clone(), accounts.remembered.clone()),
                 |event| match event {
-                    SocketEvent::Update(update) => {
+                    SocketEvent::Update(
+                        update @ (ChatUpdate::StreamWatch { .. } | ChatUpdate::StreamOnline { .. }),
+                    ) => {
                         if let Some(_current) = self.session.current() {
-                            self.deliver(update);
+                            let mut access = self.access.lock().expect("channel access");
+                            if !matches!(*access, Access::Closed) && !(self.publish)(update) {
+                                *access = Access::Closed;
+                                self.stopped.send_replace(true);
+                            }
                         }
                     }
                     SocketEvent::Unauthorized { access_token } => {
@@ -329,36 +469,64 @@ impl Room {
                         );
                     }
                     SocketEvent::Revoked => self.deliver(ChatUpdate::Unavailable),
-                    SocketEvent::Whisper(_) => {}
+                    SocketEvent::Whisper(_) | SocketEvent::Update(_) => {}
                 },
             )
         };
-        let supplemental = async {
-            // IRC adds first-message flags and exact moderation actions to EventSub rows.
-            if let Some(guests) = guests {
-                guests
-                    .supplement(&membership.channel.profile, |update| {
-                        let Some(_session) = self.session.current() else {
-                            return false;
-                        };
-                        let joined =
-                            matches!(*self.access.lock().expect("channel access"), Access::Joined);
-                        // Metadata can precede Joined and the authoritative message.
-                        if joined || matches!(update, ChatUpdate::MessageHighlight { .. }) {
-                            self.deliver(update);
-                        }
-                        true
-                    })
-                    .await;
+        let restriction = async {
+            let mut changes = membership.access.denial.subscribe();
+            loop {
+                drop(changes.borrow_and_update());
+                self.reconcile_restriction();
+                if changes.changed().await.is_err() {
+                    return;
+                }
             }
-            std::future::pending::<()>().await;
         };
-        tokio::select! {
-            biased;
-            reason = membership.wait_for_denial() => self.deliver(reason.update()),
-            _ = deliveries => {}
-            _ = supplemental => {}
+        tokio::join!(
+            deliveries,
+            self.read_public(guests, membership),
+            restriction
+        );
+    }
+
+    async fn read_public(&self, guests: &GuestReaders, membership: &ResolvedMembership) {
+        let result = guests
+            .read_profile(
+                &membership.channel.profile,
+                || self.public_verified(),
+                || self.public_ready.store(false, Ordering::Release),
+                |update| self.deliver_public(update),
+            )
+            .await;
+        self.public_ended(result);
+    }
+
+    pub(super) fn retry_sending(&self) -> Result<(), String> {
+        let _session = self
+            .session
+            .current()
+            .ok_or("The Twitch account changed.")?;
+        let member = self.membership.get().ok_or("This chat is unavailable.")?;
+        let _sending = member
+            .access
+            .sending
+            .try_lock()
+            .map_err(|_| "A message is still being sent.")?;
+        let mut access = self.access.lock().expect("channel access");
+        if !self.public_ready.load(Ordering::Acquire)
+            || !matches!(*access, Access::Joined | Access::Restricted)
+        {
+            return Err("Wait for this chat to reconnect before retrying sending.".into());
         }
+        member.access.denial.send_replace(None);
+        *access = Access::Joined;
+        if !(self.publish)(ChatUpdate::SendingReady) {
+            *access = Access::Closed;
+            self.stopped.send_replace(true);
+            return Err("This chat has closed.".into());
+        }
+        Ok(())
     }
 
     pub(super) async fn send(
@@ -475,7 +643,8 @@ impl Room {
                 self.membership.get().and_then(ResolvedMembership::denied),
             ) {
                 (Access::Joined, None) => true,
-                (Access::Banned, _) | (Access::Joined, Some(ReadDenial::Banned)) => {
+                (Access::Restricted, Some(ReadDenial::Banned))
+                | (Access::Joined, Some(ReadDenial::Banned)) => {
                     matches!(outcome, SendResult::Banned { .. })
                 }
                 _ => false,

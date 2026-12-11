@@ -238,16 +238,13 @@ async fn a_ban_receipt_can_explain_only_its_own_still_open_banned_membership() {
     ] {
         let mut chat = Conversation::join().await;
         let pending = PendingSend::start(&chat, BAN_REPLY).await;
-        let event = json!({
-            "metadata": {"message_type":"revocation","message_id":"room-access","message_timestamp":"2026-11-28T18:30:00Z"},
-            "payload": {"subscription":{"id":"channel.chat.message","type":"channel.chat.message","status":revocation,
-                "condition":{"broadcaster_user_id":"19","user_id":"42"}}}
+        chat.room.deliver(if revocation == "chat_user_banned" {
+            ChatUpdate::Banned
+        } else {
+            ChatUpdate::Inaccessible
         });
-        chat.socket
-            .send(Message::text(event.to_string()))
-            .await
-            .unwrap();
         assert_eq!(chat.next_update().await["update"]["kind"], expected);
+        assert_eq!(chat.next_update().await["update"]["kind"], "read-only");
         if leave {
             let original = chat.room.channel().unwrap();
             assert!(
@@ -272,6 +269,7 @@ async fn a_ban_receipt_can_explain_only_its_own_still_open_banned_membership() {
         } else {
             assert_eq!(outcome, json!({"kind":"unknown"}));
         }
+        chat.room.close();
         timeout(WAIT, &mut chat.session).await.unwrap().unwrap();
         assert!(chat.updates.try_recv().is_err());
     }

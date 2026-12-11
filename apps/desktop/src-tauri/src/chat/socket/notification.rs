@@ -145,6 +145,7 @@ fn chat_update(topic: &str, event: &Value, frame: &Frame) -> Option<ChatUpdate> 
                 .as_str()
                 .or_else(|| event["target_user_name"].as_str())
                 .map(|name| ModerationNotice {
+                    banned: false,
                     text: format!("{name} has been timed out or banned."),
                     exact: false,
                     name: name.into(),

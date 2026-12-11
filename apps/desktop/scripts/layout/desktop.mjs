@@ -378,6 +378,11 @@ mockIPC(async (command, args) => {
 
       return
     }
+    case 'retry_chat_sending':
+      for (const [login, feed] of feeds) {
+        if (feed.selection === args.selection) publish(login, { kind: 'sending-ready' })
+      }
+      return
     case 'send_chat_message': {
       const [login, feed] = [...feeds].find(([, feed]) => feed.selection === args.selection)
       const viewer = savedViewers.get(feed.viewerId)

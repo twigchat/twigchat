@@ -81,18 +81,17 @@ pub(crate) async fn observe_whispers(
         let _current = session.current().ok_or(INACTIVE)?;
         // A renderer reload replaces its listener, including when the account stays the same.
         listener.0.lock().expect("whisper listener").replace(cancel);
-        chat.eventsub
-            .listen(TOPIC, TOPIC, grant, |event| match event {
-                SocketEvent::Whisper(message) => {
-                    if let Some(_current) = session.current() {
-                        let _ = on_message.send(message);
-                    }
+        chat.eventsub.listen_whispers(grant, |event| match event {
+            SocketEvent::Whisper(message) => {
+                if let Some(_current) = session.current() {
+                    let _ = on_message.send(message);
                 }
-                SocketEvent::Unauthorized { access_token } => {
-                    drop(session.recheck_rejected_token(&accounts.remembered, access_token));
-                }
-                SocketEvent::Revoked | SocketEvent::Update(_) => {}
-            })
+            }
+            SocketEvent::Unauthorized { access_token } => {
+                drop(session.recheck_rejected_token(&accounts.remembered, access_token));
+            }
+            SocketEvent::Revoked | SocketEvent::Update(_) => {}
+        })
     };
     tokio::select! {
         biased;

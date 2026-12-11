@@ -6,19 +6,11 @@ async fn a_reply_names_the_selected_message_even_inside_an_existing_thread() {
     let mut server = Server::new_async().await;
     let (mut desktop, wire, _) = launch(directory.path(), &server).await;
     desktop.sign_in_as("42").await;
-    let _subscriptions = subscriptions(&mut server, "42", "replies", "", 5).await;
     open(&mut desktop, &mut server, "pond", "19", "active").await;
-    let mut socket = welcome(&wire, "replies").await;
+    let mut socket = welcome(&wire, &[("pond", "19")]).await;
     assert_eq!(desktop.next_update().await["update"]["kind"], "joined");
 
-    notification(
-        &mut socket, "19", "19-channel.chat.message", "channel.chat.message", "delivery",
-        json!({
-            "message_id":"selected", "chatter_user_id":"11", "chatter_user_name":"Fern",
-            "message":{"text":"@River I agree"},
-            "reply":{"parent_message_id":"previous","parent_user_id":"42","parent_user_name":"River","parent_message_body":"Same here","thread_message_id":"root"}
-        }),
-    ).await;
+    socket.send(Message::text("@id=selected;room-id=19;user-id=11;display-name=Fern;tmi-sent-ts=1795890600000;reply-parent-msg-id=previous;reply-thread-parent-msg-id=root;reply-parent-user-id=42;reply-parent-display-name=River;reply-parent-msg-body=Same\\shere :fern!f@f PRIVMSG #pond :@River I agree\r\n")).await.unwrap();
     let incoming = &desktop.next_update().await["update"];
     assert_eq!(
         incoming["replyParent"],
